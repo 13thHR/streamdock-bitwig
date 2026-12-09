@@ -1,0 +1,13 @@
+# StreamDock N4 -> Bitwig MIDI bridge
+#
+# The Mirabox StreamDock Device SDK is vendored under vendor/StreamDock-Device-SDK
+# (it is NOT pip-installed). Only its Windows runtime deps are listed here.
+
+mido>=1.3.0
+python-rtmidi>=1.5.0
+Pillow>=10.0.0
+PySide6>=6.6.0
+
+# StreamDock SDK Windows runtime dependencies:
+wmi>=1.5.1
+pywin32>=306

@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+config/config.json
+config/config.test.json
+config/*.bak
+
+# PyInstaller build artefacts
+build/
+dist/
+StreamDockBitwigBridge.spec
+bridge_check.log
+
+# vendored third-party SDK (fetched by run.bat, not committed)
+vendor/
