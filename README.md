@@ -103,6 +103,15 @@ Result: `dist\StreamDockBitwigBridge.exe`. The vendored StreamDock SDK
   detected MIDI ports and whether the deck is found.
 - `StreamDockBitwigBridge.exe --mock` runs without hardware.
 
+### Pre-built executable
+
+Don't want to build? Grab `StreamDockBitwigBridge.exe` from the
+[Releases](https://github.com/13thHR/streamdock-bitwig/releases) page — the
+StreamDock SDK (including `transport.dll` and the MSVC runtimes) is bundled
+inside, so it runs on a plain Windows machine with nothing installed. Put it
+in a folder of its own; it creates `config\` next to the exe on first save.
+The `--mock` / `--check` flags behave the same as for a self-built exe.
+
 ## Setup
 
 ### Path A — DrivenByMoss OSC (recommended, default)
