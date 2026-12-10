@@ -13,7 +13,6 @@ Shortcuts (Bitwig 6 lets every program function be bound to a key combo).
 from __future__ import annotations
 
 import ctypes
-import re
 import sys
 from typing import Dict, List, Optional
 
@@ -50,8 +49,10 @@ _PUNCT: Dict[str, int] = {
     "\\": 0xDC, "/": 0xBF, ";": 0xBA, "'": 0xDE, "`": 0xC0,
 }
 
-# ``sim``-mode knob function spec: "<modifier>_<wheel|arrows>".
-_SIM_SPEC_RE = re.compile(r"^(ctrl|shift|alt)_(wheel|arrows)$")
+# ``sim``-mode knob function specs: modifier tokens joined by "_", action
+# last. Action is "wheel" (a mouse-wheel tick) or "arrows" (Up/Down). E.g.
+# "ctrl_wheel", "shift_wheel", "ctrl_alt_wheel", "alt_wheel", "alt_arrows".
+_SIM_ACTIONS = ("wheel", "arrows")
 
 
 def parse_combo(text: str) -> Optional[List[int]]:
@@ -249,21 +250,30 @@ def send_combo(text: str) -> bool:
 def send_sim(spec: str, clockwise: bool) -> bool:
     """Simulate an arranger shortcut for a ``sim``-mode knob.
 
-    ``spec`` is ``"<modifier>_<wheel|arrows>"`` (e.g. ``"ctrl_wheel"`` for
-    zoom, ``"alt_arrows"`` for resize-tracks). A clockwise turn means
+    ``spec`` is modifier tokens joined by ``_`` with the action last:
+    ``"ctrl_wheel"`` (zoom), ``"shift_wheel"`` (vertical scroll),
+    ``"ctrl_alt_wheel"`` (resize track height), ``"alt_wheel"`` (horizontal
+    scroll), or ``"alt_arrows"`` / ``"ctrl_arrows"``. Several modifiers may
+    combine (``ctrl_alt_wheel`` holds Ctrl **and** Alt). A clockwise turn is
     "up" / zoom-in; counter-clockwise the opposite. Bitwig is focused first;
     the stroke is dropped when it isn't running. Returns True on delivery.
     """
-    m = _SIM_SPEC_RE.match((spec or "").strip().lower())
-    if not m:
+    tokens = [t for t in (spec or "").strip().lower().split("_") if t]
+    if not tokens or tokens[-1] not in _SIM_ACTIONS:
         return False
-    mod_name, action = m.group(1), m.group(2)
+    action = tokens[-1]
+    mods: List[int] = []
+    for tok in tokens[:-1]:
+        if tok not in _MODIFIERS:
+            return False
+        code = _MODIFIERS[tok]
+        if code not in mods:
+            mods.append(code)
     if not _focus_bitwig(f"sim {spec!r}"):
         return False
-    mod = _MODIFIERS[mod_name]
     if action == "wheel":
-        _send_wheel([mod], positive=clockwise)
+        _send_wheel(mods, positive=clockwise)
     else:
         arrow = _NAMED_KEYS["up" if clockwise else "down"]
-        _send_vk_sequence([mod, arrow])
+        _send_vk_sequence(mods + [arrow])
     return True

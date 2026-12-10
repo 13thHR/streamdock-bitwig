@@ -96,9 +96,18 @@ def main() -> int:
     ks.send_sim("ctrl_arrows", False)
     ok &= check("sim ctrl_arrows counter-clockwise = Ctrl+Down",
                 keys == [(0x11, 0x28)])
+    wheels.clear()
+    ks.send_sim("ctrl_alt_wheel", True)
+    ok &= check("sim ctrl_alt_wheel holds both modifiers (wheel up)",
+                wheels == [((0x11, 0x12), True)])
+    wheels.clear()
+    ks.send_sim("alt_wheel", False)
+    ok &= check("sim alt_wheel = Alt + wheel down",
+                wheels == [((0x12,), False)])
     ok &= check("sim bad/empty spec rejected",
                 ks.send_sim("banana", True) is False
-                and ks.send_sim("", True) is False)
+                and ks.send_sim("", True) is False
+                and ks.send_sim("ctrl_banana", True) is False)
 
     # --- config: sim knobs on Editing + Navigation, translation-safe ---
     cfg2 = default_config()
@@ -107,9 +116,9 @@ def main() -> int:
                 [ed.encoders[f"knob_{i}"].mode for i in (1, 2, 3, 4)]
                 == ["sim"] * 4
                 and [ed.encoders[f"knob_{i}"].sim for i in (1, 2, 3, 4)]
-                == ["ctrl_wheel", "shift_wheel", "alt_arrows", "ctrl_arrows"]
+                == ["ctrl_wheel", "shift_wheel", "ctrl_alt_wheel", "alt_wheel"]
                 and [ed.encoders[f"knob_{i}"].label for i in (1, 2, 3, 4)]
-                == ["Zoom", "Scroll", "Resize Tracks", "Navigate Tracks"])
+                == ["Zoom", "Vert Scroll", "Resize Tracks", "Horiz Scroll"])
     ok &= check("Navigation knobs are sim too",
                 cfg2.pages[5].encoders["knob_1"].mode == "sim"
                 and cfg2.pages[5].encoders["knob_1"].sim == "ctrl_wheel")

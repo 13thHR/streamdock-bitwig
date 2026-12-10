@@ -290,15 +290,17 @@ shortcut it fires:
 | Knob | Simulates | Bitwig action |
 |------|-----------|---------------|
 | 1 | Ctrl + wheel | Zoom in/out on the timeline |
-| 2 | Shift + wheel | Scroll horizontally through the timeline |
-| 3 | Alt + ↑/↓ | Resize tracks in the arranger |
-| 4 | Ctrl + ↑/↓ | Navigate tracks vertically |
+| 2 | Shift + wheel | Scroll vertically |
+| 3 | Ctrl + Alt + wheel | Resize tracks (track height) |
+| 4 | Alt + wheel | Scroll horizontally (left/right) |
 
 A clockwise turn is "up" / zoom-in; set **Reverse direction** on the knob to
 flip it. These are Bitwig's own arranger shortcuts, so **no Moss action slot
 is used**. Any knob can be switched to `sim` mode in the mapping panel — enter
-the function as `<modifier>_<wheel|arrows>` (`ctrl_wheel`, `shift_wheel`,
-`alt_arrows`, `ctrl_arrows`) and the description to draw on the pad.
+the function as modifier tokens joined by `_` with the action (`wheel` or
+`arrows`) last: `ctrl_wheel` (zoom), `shift_wheel` (vertical scroll),
+`ctrl_alt_wheel` (resize tracks), `alt_wheel` (horizontal scroll). Modifiers
+combine freely (`ctrl_alt_wheel` holds Ctrl **and** Alt).
 
 > Knob *press* no longer cycles the coarse/medium/fine refinement in sim mode
 > (there is no value to refine); the strip swipe has no ranges to cycle here
@@ -312,7 +314,7 @@ same dials serve arranger *and* mixer work:
 | Press | Bank loaded | The knobs then do |
 |-------|-------------|-------------------|
 | **Layout Mix** or **Mixer** | Mixer | Track Volume / Track Pan / Send 1 / Send 2 (OSC) |
-| **Layout Arrange** | Arranger | Zoom / Scroll / Resize Tracks / Navigate Tracks (sim) |
+| **Layout Arrange** | Arranger | Zoom / Vert Scroll / Resize Tracks / Horiz Scroll (sim) |
 
 The pads always show the active bank's labels. Each trigger key **also keeps
 its normal command** — Layout Mix still opens the mix view, Mixer still opens

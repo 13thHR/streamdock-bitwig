@@ -247,13 +247,15 @@ class MappingPanel(QWidget):
         form.addRow("OSC address", self.enc_osc)
 
         self.enc_sim = QLineEdit()
-        self.enc_sim.setPlaceholderText("ctrl_wheel / alt_arrows / …")
+        self.enc_sim.setPlaceholderText("ctrl_wheel / ctrl_alt_wheel / …")
         self.enc_sim.textChanged.connect(self._on_change)
         self.enc_sim.setToolTip(
-            "Sim-mode function: \"<modifier>_<wheel|arrows>\" — e.g. "
-            "ctrl_wheel (zoom), shift_wheel (scroll), alt_arrows (resize "
-            "tracks), ctrl_arrows (navigate tracks). Turning the knob "
-            "simulates that Bitwig shortcut instead of sending OSC/MIDI.")
+            "Sim-mode function: modifier tokens joined by \"_\", action last "
+            "(\"wheel\" or \"arrows\"). E.g. ctrl_wheel (zoom), shift_wheel "
+            "(vertical scroll), ctrl_alt_wheel (resize tracks), alt_wheel "
+            "(horizontal scroll). Modifiers may combine (ctrl_alt_wheel "
+            "holds Ctrl and Alt). Turning the knob simulates that Bitwig "
+            "shortcut instead of sending OSC/MIDI.")
         form.addRow("Sim function", self.enc_sim)
 
         self.enc_label = QLineEdit()

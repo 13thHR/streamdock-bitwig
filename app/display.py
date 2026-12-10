@@ -98,18 +98,27 @@ def dial_centered(state: Optional[FeedbackState], n: int) -> bool:
     return any(w in name for w in _CENTERED_WORDS)
 
 
-# Human-readable hint for a sim knob's function spec (shown under the label
-# on the pad, e.g. "ctrl_wheel" -> "Ctrl + Wheel").
-_SIM_HINTS = {
-    "ctrl_wheel": "Ctrl + Wheel",
-    "shift_wheel": "Shift + Wheel",
-    "alt_arrows": "Alt + Up/Down",
-    "ctrl_arrows": "Ctrl + Up/Down",
-}
+# Human-readable hint for a sim knob's spec, shown under the pad label. The
+# spec is modifier tokens joined by "_" with the action last, so format it
+# generically: "ctrl_alt_wheel" -> "Ctrl + Alt + Wheel", "alt_arrows" ->
+# "Alt + Up/Down".
+_SIM_MOD_NAMES = {"ctrl": "Ctrl", "shift": "Shift", "alt": "Alt",
+                  "win": "Win", "cmd": "Cmd"}
 
 
 def _sim_hint(spec: str) -> str:
-    return _SIM_HINTS.get((spec or "").strip().lower(), spec or "")
+    tokens = [t for t in (spec or "").strip().lower().split("_") if t]
+    if not tokens:
+        return ""
+    action, mods = tokens[-1], tokens[:-1]
+    parts = [_SIM_MOD_NAMES.get(m, m.capitalize()) for m in mods]
+    if action == "wheel":
+        parts.append("Wheel")
+    elif action == "arrows":
+        parts.append("Up/Down")
+    else:
+        return spec
+    return " + ".join(parts)
 
 
 def knob_pad_face(em: Optional[EncoderMap],

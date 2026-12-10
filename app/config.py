@@ -534,14 +534,15 @@ _DEV_KNOBS = [
 ]
 # Arranger zoom / scroll knobs. On these pages each rotary knob simulates a
 # Bitwig keyboard/mouse shortcut (via app/keystrokes.py) instead of sending
-# OSC/MIDI, and its pad shows the function. Spec = "<modifier>_<wheel|arrows>";
-# a clockwise turn is "up" / zoom-in (invert the knob to flip). Bitwig side:
-# these are Bitwig's own arranger shortcuts, so no Moss action slot is used.
+# OSC/MIDI, and its pad shows the function. Spec = modifier tokens joined by
+# "_" with the action last ("wheel"/"arrows"); a clockwise turn is "up" /
+# zoom-in (invert the knob to flip). Bitwig side: these are Bitwig's own
+# arranger shortcuts, so no Moss action slot is used.
 _ARRANGER_SIM = [
-    ("ctrl_wheel", "Zoom"),            # Ctrl + wheel: zoom the timeline
-    ("shift_wheel", "Scroll"),         # Shift + wheel: scroll horizontally
-    ("alt_arrows", "Resize Tracks"),   # Alt + Up/Down: resize tracks
-    ("ctrl_arrows", "Navigate Tracks"),  # Ctrl + Up/Down: move track cursor
+    ("ctrl_wheel", "Zoom"),               # Ctrl + wheel: zoom the timeline
+    ("shift_wheel", "Vert Scroll"),       # Shift + wheel: scroll vertically
+    ("ctrl_alt_wheel", "Resize Tracks"),  # Ctrl + Alt + wheel: track height
+    ("alt_wheel", "Horiz Scroll"),        # Alt + wheel: scroll horizontally
 ]
 _PAGE_SIM_KNOBS = {"Editing": _ARRANGER_SIM, "Navigation": _ARRANGER_SIM}
 
@@ -552,11 +553,9 @@ _PAGE_SIM_KNOBS = {"Editing": _ARRANGER_SIM, "Navigation": _ARRANGER_SIM}
 # selects the arranger bank — via ButtonMap.knob_bank + Bridge._select_knob_bank.
 # Each bank is a list of 4 knob specs: (label, mode, sim_or_osc_address).
 _NAV_KNOB_BANKS = [
-    # Bank 0 — Arranger: simulated Bitwig shortcuts (no Moss slot used).
-    [("Zoom", "sim", "ctrl_wheel"),
-     ("Scroll", "sim", "shift_wheel"),
-     ("Resize Tracks", "sim", "alt_arrows"),
-     ("Navigate Tracks", "sim", "ctrl_arrows")],
+    # Bank 0 — Arranger: derived from _ARRANGER_SIM (spec, desc) so the two
+    # never drift; stored as (label, mode, spec).
+    [(desc, "sim", spec) for spec, desc in _ARRANGER_SIM],
     # Bank 1 — Mixer: OSC volume / pan / send controls.
     [("Track Volume", "osc", "/track/selected/volume"),
      ("Track Pan", "osc", "/track/selected/pan"),
