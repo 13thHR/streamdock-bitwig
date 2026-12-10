@@ -546,6 +546,49 @@ def main() -> int:
      osc_bridge.state.track_monitor,
      osc_bridge.state.track_attrs) = _saved_track
 
+    # --- mixer needles follow manual Bitwig moves (volume/pan feedback) ---
+    saved_mx_page = osc_config.active_page
+    mx_idx = next(i for i, p in enumerate(osc_config.pages)
+                  if p.name == "Mixer")
+    osc_config.set_active_page(mx_idx)
+    saved_mx_track = osc_bridge.state.track_index
+    saved_k1_val = osc_config.encoders["knob_1"].value
+    saved_k2_val = osc_config.encoders["knob_2"].value
+    osc_bridge.state.track_index = 3
+    for k in (1, 2, 3, 4):
+        osc_config.encoders[f"knob_{k}"].range_index = 0
+    osc_bridge._handle_osc_message("/track/3/volume", [100])
+    ok &= check("manual track volume move syncs the knob needle",
+                osc_config.encoders["knob_1"].value == 100)
+    osc_bridge._handle_osc_message("/track/selected/pan", [40])
+    ok &= check("selected-mirror pan move syncs the needle",
+                osc_config.encoders["knob_2"].value == 40)
+    osc_bridge._handle_osc_message("/track/5/volume", [10])
+    ok &= check("another track's volume leaves the needle alone",
+                osc_config.encoders["knob_1"].value == 100)
+    osc_config.encoders["knob_1"].range_index = 1
+    osc_bridge._handle_osc_message("/master/volume", [77])
+    ok &= check("master volume move syncs the master knob",
+                osc_config.encoders["knob_1"].value == 77)
+    osc_config.encoders["knob_1"].range_index = 0
+    osc_bridge._mixer_last_write["/track/3/volume"] = 120
+    osc_config.encoders["knob_1"].value = 0
+    osc_bridge._handle_osc_message("/track/3/volume", [120])
+    ok &= check("own volume write's echo does not drag the needle",
+                osc_config.encoders["knob_1"].value == 0)
+    osc_bridge._handle_osc_message("/track/5/selected", [1])
+    ok &= check("track selection re-points the needles and drops guards",
+                osc_bridge.state.track_index == 5
+                and not osc_bridge._mixer_last_write)
+    osc_bridge._handle_osc_message("/track/5/volume", [88])
+    ok &= check("new track's volume syncs after the switch",
+                osc_config.encoders["knob_1"].value == 88)
+    osc_bridge.state.track_index = saved_mx_track
+    osc_bridge._mixer_last_write.clear()
+    osc_config.encoders["knob_1"].value = saved_k1_val
+    osc_config.encoders["knob_2"].value = saved_k2_val
+    osc_config.set_active_page(saved_mx_page)
+
     # --- first seed must NOT wipe latches the startup flush already set ---
     # Moss sends the valueStrs before the page-name message; clearing on
     # the first seed would erase the latches with no /refresh to re-set them.

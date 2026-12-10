@@ -42,6 +42,10 @@ _OSC_SEND_VOL_RE = re.compile(r"/track/([1-8])/send/([1-8])/volume$")
 # range cycle off dead slots, values sync the dial needles.
 _DEVICE_PARAM_RE = re.compile(r"/device/param/([1-8])/(name|exists|value)$")
 _PARAM_STR_RE = re.compile(r"/device/param/([1-8])/valueStr$")
+# Numeric mixer feedback (track/master volume + pan): the knob needles
+# follow manual moves in Bitwig. Sends have their own state path above.
+_MIXER_VAL_RE = re.compile(
+    r"^(?:/track/(?:selected|[1-8])|/master)/(?:volume|pan)$")
 # Moss formats switch-type params (Keytrack, Stereo, ...) with boolean
 # words; a slot whose valueStr is one of these is a 2-state toggle: the
 # pad draws a switch and rotation/press set it absolutely.
@@ -173,6 +177,9 @@ class Bridge:
         # Device-param values we wrote, so Moss's delayed echo of our own
         # write does not sync the dial needle backwards.
         self._param_last_write: Dict[int, int] = {}
+        # Mixer (volume/pan) values we wrote: the same echo guard as device
+        # params, keyed by the canonical (resolved) address.
+        self._mixer_last_write: Dict[str, int] = {}
         # Sends whose activation we have just toggled on: the volume write
         # waits a beat behind the enable (see _on_knob_rotate).
         self._send_wake_pending: set = set()
@@ -448,6 +455,38 @@ class Bridge:
                 if synced:
                     self._notify()
             return
+        # Numeric mixer feedback (track/master volume + pan): keep the knob
+        # needles in step with manual moves in Bitwig. The changed value
+        # re-renders the pads, whose read-out text comes from the *Str
+        # forms stored above. The selected-mirror and the numbered-track
+        # forms both canonicalise through the tracked index, so a knob
+        # mapped either way follows whichever form Moss pushes. Our own
+        # write's echo is guarded like device params: it must not drag the
+        # needle backwards.
+        m = _MIXER_VAL_RE.match(address)
+        if m and args:
+            try:
+                val = int(args[0])
+            except (TypeError, ValueError):
+                return
+            canon = self._resolve_track_address(address)
+            if self._mixer_last_write.get(canon) == val:
+                return
+            top = max(1, self.config.osc_max_value - 1)
+            pos = max(0, min(127, round(val / top * 127)))
+            synced = False
+            for em in self.config.encoders.values():
+                rng = em.current_range()
+                addr = rng.osc_address if rng is not None and rng.osc_address \
+                    else em.osc_address
+                if not addr or self._resolve_track_address(addr) != canon:
+                    continue
+                if em.value != pos:
+                    em.value = pos
+                    synced = True
+            if synced:
+                self._notify()
+            return
         if address == "/track/selected/name" and args:
             name = str(args[0])
             if name != self.state.track_name:
@@ -484,6 +523,9 @@ class Bridge:
                 num = 0
             if args[0] and 1 <= num <= 8 and num != self.state.track_index:
                 self.state.track_index = num
+                # The needles re-point at the new track: its echoes must
+                # sync freely, so drop the old track's write guards.
+                self._mixer_last_write.clear()
                 self._reseed_track_attrs(num)
                 self._notify()
             return
@@ -581,6 +623,9 @@ class Bridge:
                     step = self._TRACK_STEP[address]
                     cur = self.state.track_index or 1
                     self.state.track_index = min(8, max(1, cur + step))
+                    # The needles re-point: drop the old track's write
+                    # guards so the new track's first push syncs freely.
+                    self._mixer_last_write.clear()
                     self._notify()
                 address = self._resolve_track_address(address)
                 self.osc.send(self.config.osc_host, self.config.osc_port,
@@ -698,6 +743,9 @@ class Bridge:
                     # Remember the written value so Moss's delayed echo of
                     # it does not sync the needle backwards.
                     self._param_last_write[int(pm.group(1))] = scaled
+                elif _MIXER_VAL_RE.match(resolved) is not None:
+                    # Same guard for the mixer volume/pan needles.
+                    self._mixer_last_write[resolved] = scaled
                 if delayed_write:
                     timer = threading.Timer(
                         _SEND_WAKE_DELAY, self.osc.send,
