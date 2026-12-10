@@ -678,6 +678,8 @@ class Bridge:
         em = self.config.encoders.get(f"knob_{ev.knob}")
         if em is None:
             return
+        if em.mode == "none":
+            return   # spectrum-zone knob: inert, the pad shows the meter
         delta = em.step
         clockwise = ev.direction == "right"
         right = clockwise != em.invert
@@ -771,6 +773,8 @@ class Bridge:
             return
         if em.mode == "sim":
             return   # refinement levels are meaningless for sim knobs
+        if em.mode == "none":
+            return   # spectrum-zone knob: inert
         n = self._switch_param_of(em)
         if n is not None:
             # Switch-type param: press toggles On/Off (cycling refinement

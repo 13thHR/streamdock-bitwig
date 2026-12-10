@@ -107,6 +107,9 @@ class DeviceView(QWidget):
         # Live feedback state (by reference): the pad read-outs show Moss's
         # dB strings from it, so the preview matches the hardware.
         self.state = state
+        # Optional SpectrumEngine (the main window wires it in): the
+        # spectrum-zone pads mirror the LED meters, just like the deck.
+        self.spectrum = None
         self._selected: Optional[str] = None
         self._key_buttons: Dict[str, QPushButton] = {}
         self._knob_rings: Dict[str, KnobRing] = {}
@@ -223,7 +226,8 @@ class DeviceView(QWidget):
             if key_id.startswith("swipe"):
                 continue
             if key_id.startswith("key"):
-                image = key_face(self.config, key_id, self.state)
+                image = key_face(self.config, key_id, self.state,
+                                 spectrum=self.spectrum)
                 if image is None:
                     continue
                 btn.setIcon(QIcon(pil_to_qpixmap(image)))

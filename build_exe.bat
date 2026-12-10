@@ -27,6 +27,8 @@ echo [build] Freezing standalone exe (this takes a minute or two)...
   --add-data "vendor\StreamDock-Device-SDK\Python-SDK\src;StreamDockSDK" ^
   --collect-all mido --hidden-import rtmidi ^
   --hidden-import wmi --hidden-import pythoncom --hidden-import pywintypes ^
+  --collect-all pyaudiowpatch --hidden-import _portaudiowpatch ^
+  --hidden-import numpy ^
   main.py || goto :error
 
 echo.

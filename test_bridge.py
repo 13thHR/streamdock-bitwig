@@ -99,9 +99,10 @@ def main() -> int:
     device.simulate_swipe("right")
     ok &= check("swipe right -> every knob advances a range, no page change",
                 config.active_page == start_page
-                and [em.range_index for em in config.encoders.values()]
-                == [(i + 1) % len(em.ranges)
-                    for i, em in zip(start_ranges, config.encoders.values())]
+                and all(em.range_index
+                        == (start_ranges[i] + 1) % len(em.ranges)
+                        for i, em in enumerate(config.encoders.values())
+                        if em.ranges)
                 and len(midi.sent) == 0)
     device.simulate_swipe("left")
     ok &= check("swipe left -> every knob returns to its range",
@@ -194,14 +195,20 @@ def main() -> int:
     # gating on vol == 0 (a send's normal fresh state) would flip
     # already-enabled sends off and blink them instead of moving the
     # level. Enabled or unknown state takes the bare write.
-    send_knob = osc_config.encoders["knob_3"]   # page 0 range 0 = Send 1
+    # The sends live on their dedicated page now (knob 1 = Send 1);
+    # the mixer pages' old send knobs became the spectrum zone.
+    sends_idx = next(i for i, p in enumerate(osc_config.pages)
+                     if p.name == "Sends")
+    saved_page_before_sends = osc_config.active_page
+    osc_config.set_active_page(sends_idx)
+    send_knob = osc_config.encoders["knob_1"]   # Sends page knob 1 = Send 1
     send_knob.range_index = 0
     send_knob.value = 64
     _saved_idx = osc_bridge.state.track_index
     osc_bridge.state.track_index = 3            # -> /track/3/send/1/...
     recorder.sent.clear()
     osc_bridge._on_knob_rotate(
-        ControlEvent("knob_rotate", knob=3, direction="right"))
+        ControlEvent("knob_rotate", knob=1, direction="right"))
     ok &= check("send rotation, unknown state: volume only",
                 len(recorder.sent) == 1
                 and recorder.sent[0][0] == "/track/3/send/1/volume")
@@ -212,7 +219,7 @@ def main() -> int:
                 osc_bridge.state.sends.get((3, 1)) == {"act": 1, "vol": 0})
     recorder.sent.clear()
     osc_bridge._on_knob_rotate(
-        ControlEvent("knob_rotate", knob=3, direction="right"))
+        ControlEvent("knob_rotate", knob=1, direction="right"))
     ok &= check("enabled send at vol 0: bare volume write, no toggle",
                 len(recorder.sent) == 1
                 and recorder.sent[0][0] == "/track/3/send/1/volume")
@@ -227,12 +234,12 @@ def main() -> int:
     _saved_delay = _bm._SEND_WAKE_DELAY
     _bm._SEND_WAKE_DELAY = 0.05
     osc_bridge._on_knob_rotate(
-        ControlEvent("knob_rotate", knob=3, direction="right"))
+        ControlEvent("knob_rotate", knob=1, direction="right"))
     ok &= check("disabled send: enable goes out immediately",
                 len(recorder.sent) == 1
                 and recorder.sent[0] == ("/track/3/send/1/activated", 1))
     osc_bridge._on_knob_rotate(
-        ControlEvent("knob_rotate", knob=3, direction="right"))
+        ControlEvent("knob_rotate", knob=1, direction="right"))
     ok &= check("second rotation in flight: no re-toggle",
                 len(recorder.sent) == 2
                 and recorder.sent[1][0] == "/track/3/send/1/volume")
@@ -245,11 +252,12 @@ def main() -> int:
     osc_bridge._handle_osc_message("/track/3/send/1/volume", [4])
     recorder.sent.clear()
     osc_bridge._on_knob_rotate(
-        ControlEvent("knob_rotate", knob=3, direction="right"))
+        ControlEvent("knob_rotate", knob=1, direction="right"))
     ok &= check("send with level: volume only, no toggle",
                 len(recorder.sent) == 1
                 and recorder.sent[0][0] == "/track/3/send/1/volume")
     osc_bridge.state.track_index = _saved_idx
+    osc_config.set_active_page(saved_page_before_sends)
 
     # --- device params: slide reveal, dead slots, names, needle sync ---
     dev_idx = next(i for i, p in enumerate(osc_config.pages)
@@ -553,16 +561,21 @@ def main() -> int:
     osc_config.set_active_page(mx_idx)
     saved_mx_track = osc_bridge.state.track_index
     saved_k1_val = osc_config.encoders["knob_1"].value
-    saved_k2_val = osc_config.encoders["knob_2"].value
     osc_bridge.state.track_index = 3
-    for k in (1, 2, 3, 4):
-        osc_config.encoders[f"knob_{k}"].range_index = 0
+    osc_config.encoders["knob_1"].range_index = 0
     osc_bridge._handle_osc_message("/track/3/volume", [100])
     ok &= check("manual track volume move syncs the knob needle",
                 osc_config.encoders["knob_1"].value == 100)
+    # Pan lives on the Sends page now (knob 3).
+    sends_idx = next(i for i, p in enumerate(osc_config.pages)
+                     if p.name == "Sends")
+    osc_config.set_active_page(sends_idx)
+    saved_k3_val = osc_config.encoders["knob_3"].value
+    osc_config.encoders["knob_3"].range_index = 0
     osc_bridge._handle_osc_message("/track/selected/pan", [40])
     ok &= check("selected-mirror pan move syncs the needle",
-                osc_config.encoders["knob_2"].value == 40)
+                osc_config.encoders["knob_3"].value == 40)
+    osc_config.set_active_page(mx_idx)
     osc_bridge._handle_osc_message("/track/5/volume", [10])
     ok &= check("another track's volume leaves the needle alone",
                 osc_config.encoders["knob_1"].value == 100)
@@ -586,7 +599,17 @@ def main() -> int:
     osc_bridge.state.track_index = saved_mx_track
     osc_bridge._mixer_last_write.clear()
     osc_config.encoders["knob_1"].value = saved_k1_val
-    osc_config.encoders["knob_2"].value = saved_k2_val
+    osc_config.encoders["knob_3"].value = saved_k3_val
+    # --- spectrum-zone knobs are inert (rotate + press send nothing) ---
+    k2 = osc_config.encoders["knob_2"]   # Mixer zone knob: no ranges
+    recorder.sent.clear()
+    for mode in ("none", "osc"):
+        k2.mode = mode
+        osc_bridge._on_knob_rotate(
+            ControlEvent("knob_rotate", knob=2, direction="right"))
+        osc_bridge._on_knob_press(
+            ControlEvent("knob_press", knob=2, state=1))
+    ok &= check("spectrum-zone knobs send nothing", recorder.sent == [])
     osc_config.set_active_page(saved_mx_page)
 
     # --- first seed must NOT wipe latches the startup flush already set ---
@@ -789,8 +812,8 @@ def main() -> int:
                 and nav.encoders["knob_1"].osc_address
                 == "/track/selected/volume"
                 and nav.encoders["knob_1"].label == "Track Volume"
-                and nav.encoders["knob_4"].osc_address
-                == "/track/selected/send/2/volume")
+                and nav.encoders["knob_4"].label == "Crossfade"
+                and nav.encoders["knob_4"].osc_address == "/crossfade")
     recorder.sent.clear()
     osc_device.simulate_button(6, True)      # Layout Arrange
     osc_device.simulate_button(6, False)

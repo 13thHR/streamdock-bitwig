@@ -373,6 +373,73 @@ def render_knob_face(label: str = "", value: int = 0, max_value: int = 127,
     return img
 
 
+# 1980s LED-column meter palette, low -> high: green, yellow, orange, red.
+# The zone split is a fraction of the column height; each band draws its
+# segments in the colour of their position, lit when below the level and
+# dim (the "unlit LED" shade) above it - so the scale always reads.
+_LED_ZONES = (
+    (0.45, (24, 228, 96)),     # green  (#18E460, Bitwig neon)
+    (0.65, (255, 214, 10)),    # yellow
+    (0.85, (255, 97, 12)),     # orange (#FF610C, Bitwig brand)
+    (1.01, (239, 68, 68)),     # red
+)
+_LED_SEGMENTS = 12             # segments per column
+_LED_DIM = 0.16                # unlit segment brightness
+
+
+def _led_color(frac: float) -> Tuple[int, int, int]:
+    for limit, rgb in _LED_ZONES:
+        if frac < limit:
+            return rgb
+    return _LED_ZONES[-1][1]
+
+
+def render_spectrum_face(levels: List[float],
+                         peaks: Optional[List[float]] = None,
+                         size: Tuple[int, int] = TOUCH_KEY_SIZE) -> Image.Image:
+    """1980s LED-column spectrum face for one strip pad (the eye candy).
+
+    Each band is a column of discrete LED segments filling bottom-up:
+    green at the bottom, yellow, orange and red at the top. Segments above
+    the level glow dim (the unlit-LED shade), so the meter scale always
+    reads. ``peaks`` adds a thin white peak-hold tick.
+    """
+    img = Image.new("RGB", size, BITWIG_BLACK)
+    draw = ImageDraw.Draw(img)
+    w, h = size
+    n = len(levels)
+    if n <= 0:
+        return img
+    margin = 12
+    gap = 5
+    slot = (w - 2 * margin) / n
+    bar_w = max(8, int(slot) - gap)
+    top, bottom = 8, h - 8
+    seg_h = (bottom - top) / _LED_SEGMENTS
+    seg_px = max(3, int(seg_h) - 2)     # 2 px black gap between segments
+    for i, lvl in enumerate(levels):
+        x0 = margin + int(i * slot)
+        x1 = x0 + bar_w
+        lit = int(round(max(0.0, min(1.0, float(lvl))) * _LED_SEGMENTS))
+        for s in range(_LED_SEGMENTS):   # s = 0 is the bottom segment
+            r, g, b = _led_color((s + 0.5) / _LED_SEGMENTS)
+            if s < lit:
+                fill = (r, g, b)
+            else:
+                fill = (int(r * _LED_DIM), int(g * _LED_DIM), int(b * _LED_DIM))
+            y1 = bottom - int(s * seg_h)
+            y0 = y1 - seg_px
+            draw.rectangle([x0, y0, x1, y1], fill=fill)
+        if peaks is not None and i < len(peaks):
+            p = max(0.0, min(1.0, float(peaks[i])))
+            ps = int(round(p * _LED_SEGMENTS)) - 1   # peak segment index
+            if 0 <= ps < _LED_SEGMENTS:
+                py = bottom - int(ps * seg_h) - seg_px - 2
+                py = max(top, min(bottom - 2, py))
+                draw.rectangle([x0, py, x1, py + 1], fill=(255, 255, 255))
+    return img
+
+
 def render_dial_face(label: str = "", value: int = 0, max_value: int = 127,
                      text: str = "", size: Tuple[int, int] = TOUCH_KEY_SIZE,
                      dim: bool = False, centered: bool = False) -> Image.Image:

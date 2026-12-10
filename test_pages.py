@@ -9,7 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from app.bridge import Bridge
-from app.config import AppConfig, apply_moss_only, default_config
+from app.config import (AppConfig, _NAV_KNOB_BANKS, apply_moss_only,
+                        default_config)
 from app.device import MockDevice
 from app.midi import MidiBridge
 
@@ -34,11 +35,11 @@ def main() -> int:
 
     # --- defaults ---
     config = default_config()
-    ok &= check("default config has 9 pages", len(config.pages) == 9)
+    ok &= check("default config has 10 pages", len(config.pages) == 10)
     ok &= check("page names",
                 [p.name for p in config.pages]
                 == ["Transport", "Track", "Device", "Clips", "Editing",
-                    "Navigation", "Mixer", "Project", "Custom"])
+                    "Navigation", "Mixer", "Sends", "Project", "Custom"])
     ok &= check("touch pads are pure knob read-outs",
                 all(pg.buttons["key_1"].mode == "none"
                     for pg in config.pages))
@@ -67,8 +68,72 @@ def main() -> int:
                      for r in config.pages[idx].encoders[f"knob_{k}"].ranges]
                     == [f"/device/param/{k}/value",
                         f"/device/param/{k + 4}/value"]
-                    for idx in (2, 8)          # Device, Custom
+                    for idx in (2, 9)          # Device, Custom
                     for k in (1, 2, 3, 4)))
+
+    # --- Sends page + spectrum zone ---
+    sends = next(p for p in config.pages if p.name == "Sends")
+    ok &= check("Sends page: Send 1, Send 2, Pan, Master",
+                [[r.osc_address for r in sends.encoders[f"knob_{k}"].ranges]
+                 for k in (1, 2, 3, 4)]
+                == [["/track/selected/send/1/volume"],
+                    ["/track/selected/send/2/volume"],
+                    ["/track/selected/pan"],
+                    ["/master/volume"]])
+    ok &= check("mixer-family pages zone knobs 2-4",
+                all(p.spectrum_keys == [2, 3, 4] for p in config.pages
+                    if p.name in ("Transport", "Track", "Mixer", "Project")))
+    ok &= check("Clips zones knobs 1-3",
+                next(p for p in config.pages
+                     if p.name == "Clips").spectrum_keys == [1, 2, 3])
+    ok &= check("no send ranges left outside the Sends page",
+                not any("/send/" in (r.osc_address or "")
+                        for p in config.pages if p.name != "Sends"
+                        for em in p.encoders.values()
+                        for r in em.ranges))
+    ok &= check("Navigation mixer bank carries no sends",
+                not any("send" in addr
+                        for _label, _mode, addr in _NAV_KNOB_BANKS[1]))
+
+    # --- migration: a saved pre-restructure config gets restructured ---
+    legacy = default_config().to_dict()
+    legacy["pages"] = [p for p in legacy["pages"] if p["name"] != "Sends"]
+    for pg in legacy["pages"]:
+        pg["spectrum_keys"] = []
+    mix = next(p for p in legacy["pages"] if p["name"] == "Mixer")
+    mix["encoders"]["knob_2"]["ranges"] = [
+        {"label": "Track Pan", "osc_address": "/track/selected/pan",
+         "cc": None},
+        {"label": "Send 1", "osc_address": "/track/selected/send/1/volume",
+         "cc": None}]
+    mix["encoders"]["knob_3"]["ranges"] = [
+        {"label": "Send 1", "osc_address": "/track/selected/send/1/volume",
+         "cc": None},
+        {"label": "Send 2", "osc_address": "/track/selected/send/2/volume",
+         "cc": None}]
+    mix["encoders"]["knob_4"]["ranges"] = [
+        {"label": "Send 2", "osc_address": "/track/selected/send/2/volume",
+         "cc": None}]
+    migrated = AppConfig.from_dict(legacy)
+    ok &= check("migration re-inserts Sends after Mixer",
+                [p.name for p in migrated.pages]
+                == ["Transport", "Track", "Device", "Clips", "Editing",
+                    "Navigation", "Mixer", "Sends", "Project", "Custom"])
+    mmix = next(p for p in migrated.pages if p.name == "Mixer")
+    ok &= check("migration zones the old send knobs (inert, no ranges)",
+                mmix.spectrum_keys == [2, 3, 4]
+                and all(mmix.encoders[f"knob_{k}"].mode == "none"
+                        and not mmix.encoders[f"knob_{k}"].ranges
+                        for k in (2, 3, 4)))
+    ok &= check("migration leaves non-send knobs alone",
+                [r.osc_address for r in mmix.encoders["knob_1"].ranges]
+                == ["/track/selected/volume", "/master/volume"])
+    again = AppConfig.from_dict(migrated.to_dict())
+    ok &= check("migration is idempotent",
+                [p.name for p in again.pages]
+                == [p.name for p in migrated.pages]
+                and next(p for p in again.pages
+                         if p.name == "Mixer").spectrum_keys == [2, 3, 4])
 
     # --- pages are independent ---
     config.buttons["key_5"].label = "ChangedOnPage1"
@@ -153,7 +218,7 @@ def main() -> int:
     ok &= check("mixer page keeps track keys in the same spot",
                 config.pages[6].buttons["key_8"].label == "Track ◀"
                 and config.pages[6].buttons["key_9"].label == "Track ▶")
-    custom = config.pages[8]
+    custom = next(p for p in config.pages if p.name == "Custom")
     ok &= check("custom page: actions top/bottom + bank + deck keys",
                 custom.buttons["key_10"].label == "Action 1"
                 and custom.buttons["key_12"].label == "Action 3"
@@ -225,11 +290,11 @@ def main() -> int:
                if bm.label.strip() and bm.mode == "osc" and not bm.osc_address]
     ok &= check(f"no labelled key is left without an OSC address {missing}",
                 not missing)
+    custom = next(p for p in config.pages if p.name == "Custom")
     ok &= check("custom actions address /action/{n} (number in the path)",
-                config.pages[8].buttons["key_10"].osc_address == "/action/1"
-                and config.pages[8].buttons["key_10"].osc_arg is None
-                and config.pages[8].buttons["key_5"].osc_address
-                == "/action/4")
+                custom.buttons["key_10"].osc_address == "/action/1"
+                and custom.buttons["key_10"].osc_arg is None
+                and custom.buttons["key_5"].osc_address == "/action/4")
     ok &= check("swipes stay knob-range cycling",
                 config.swipes["swipe_left"].mode == "range_prev"
                 and config.swipes["swipe_right"].mode == "range_next")

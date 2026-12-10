@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from typing import Optional
+from typing import List, Optional
 
 from .bridge import FeedbackState
 from .config import ButtonMap, EncoderMap, AppConfig
 from .device import _BaseDevice
 from .icons import (BITWIG_BLACK, LCD_KEY_SIZE, TOUCH_KEY_SIZE, load_tiles,
                     render_dial_face, render_icon_key, render_key,
-                    render_knob_face, render_menu_face, render_switch_face,
-                    render_text_face, round_corners)
+                    render_knob_face, render_menu_face, render_plain,
+                    render_spectrum_face, render_switch_face, render_text_face,
+                    round_corners)
 
 
 # Device-parameter ranges get the rotary-dial face and Moss's real
@@ -206,15 +207,39 @@ def button_face(bm: ButtonMap, key_num: int, state: Optional[FeedbackState] = No
                       active=active)
 
 
+def _spectrum_slices(keys: List[int], total: int = 16) -> dict:
+    """Split ``total`` bands across the page's spectrum pads, in order:
+    the first pads take the extra bands (3 pads -> 6/5/5)."""
+    ks = sorted(keys)
+    if not ks:
+        return {}
+    base, rem = divmod(total, len(ks))
+    out = {}
+    pos = 0
+    for i, k in enumerate(ks):
+        cnt = base + (1 if i < rem else 0)
+        out[k] = (pos, pos + cnt)
+        pos += cnt
+    return out
+
+
 def key_face(config: AppConfig, key_id: str,
-             state: Optional[FeedbackState] = None):
-    """Render any key: pads (1-4) show their knob's VU readout, the rest
-    show their button mapping."""
+             state: Optional[FeedbackState] = None, spectrum=None):
+    """Render any key: pads (1-4) show their knob's VU readout - or the
+    1980s LED spectrum meter on a page's spectrum-zone pads - and the
+    rest show their button mapping."""
     try:
         key_num = int(key_id.split("_")[1])
     except (IndexError, ValueError):
         return None
     if 1 <= key_num <= 4:
+        sk = config.page.spectrum_keys
+        if key_num in sk:
+            if spectrum is None:
+                return round_corners(render_plain(size=TOUCH_KEY_SIZE))
+            lo, hi = _spectrum_slices(sk).get(key_num, (0, 0))
+            return round_corners(render_spectrum_face(
+                spectrum.levels[lo:hi], spectrum.peaks[lo:hi]))
         return round_corners(
             knob_pad_face(config.encoders.get(f"knob_{key_num}"), state))
     bm = config.buttons.get(key_id)
@@ -231,9 +256,12 @@ def key_face(config: AppConfig, key_id: str,
 class DisplayController:
     """Pushes rendered faces to the physical device."""
 
-    def __init__(self, device: _BaseDevice, config: AppConfig):
+    def __init__(self, device: _BaseDevice, config: AppConfig, spectrum=None):
         self.device = device
         self.config = config
+        # Optional SpectrumEngine: the page's spectrum-zone pads draw its
+        # LED meters instead of the knob read-outs.
+        self.spectrum = spectrum
         self._pad_sigs: dict = {}
 
     def render_all(self, state: Optional[FeedbackState] = None) -> None:
@@ -243,7 +271,8 @@ class DisplayController:
                 key_num = int(key_id.split("_")[1])
             except (IndexError, ValueError):
                 continue
-            image = key_face(self.config, key_id, state)
+            image = key_face(self.config, key_id, state,
+                             spectrum=self.spectrum)
             if image is None:
                 continue
             try:
@@ -257,7 +286,7 @@ class DisplayController:
 
     def render_key(self, key_id: str, state: Optional[FeedbackState] = None):
         """Render a single key (used for previews)."""
-        return key_face(self.config, key_id, state)
+        return key_face(self.config, key_id, state, spectrum=self.spectrum)
 
     def render_pads(self, state: Optional[FeedbackState] = None) -> None:
         """Re-push only the secondary faces whose content changed.
@@ -267,7 +296,28 @@ class DisplayController:
         keep it to the one pad that actually moved.
         """
         changed = False
+        slices = _spectrum_slices(self.config.page.spectrum_keys)
         for knob in (1, 2, 3, 4):
+            if knob in slices:
+                # Spectrum-zone pad: the 1980s LED meter, dirty-checked on
+                # quantised levels so steady audio never floods the USB.
+                if self.spectrum is None:
+                    continue
+                lo, hi = slices[knob]
+                levels = self.spectrum.levels[lo:hi]
+                peaks = self.spectrum.peaks[lo:hi]
+                sig = ("spec", tuple(round(v * 32) for v in levels))
+                if self._pad_sigs.get(knob) == sig:
+                    continue
+                self._pad_sigs[knob] = sig
+                image = render_spectrum_face(levels, peaks)
+                try:
+                    self.device.set_key_image(knob, image)
+                    changed = True
+                except Exception as exc:  # pragma: no cover - hardware
+                    print(f"[display] pad {knob} image failed: {exc}",
+                          flush=True)
+                continue
             em = self.config.encoders.get(f"knob_{knob}")
             if em is None:
                 continue

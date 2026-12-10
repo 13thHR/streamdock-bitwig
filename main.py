@@ -163,6 +163,7 @@ def main() -> int:
     from app.device import create_device
     from app.display import DisplayController
     from app.midi import MidiBridge
+    from app.spectrum import SpectrumEngine
     from app.ui.main_window import MainWindow
 
     config_path = ROOT / "config" / "config.json"
@@ -172,7 +173,11 @@ def main() -> int:
     device = create_device(prefer_mock=force_mock)
     device.start()
     bridge = Bridge(config, midi, device)
-    display = DisplayController(device, config)
+    # The spectrum engine feeds the LED meters on the send-zone pads; it
+    # fails safe (silent zeros) when there is no loopback device.
+    spectrum = SpectrumEngine()
+    spectrum.start()
+    display = DisplayController(device, config, spectrum=spectrum)
 
     app = QApplication(sys.argv)
     icon = _icon_file()
@@ -180,7 +185,10 @@ def main() -> int:
         app.setWindowIcon(QIcon(str(icon)))
     window = MainWindow(config, midi, device, bridge, display, config_path)
     window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        spectrum.stop()
 
 
 if __name__ == "__main__":

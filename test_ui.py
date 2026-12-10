@@ -101,8 +101,12 @@ def main() -> int:
     print("  [PASS] volume pad read-out shows Moss's dB string")
 
     # Pan pads: Moss's panStr read-out + centre-referenced horizontal meter.
+    # (Pan lives on the Sends page now - knob 3; the mixer pages' old
+    # send knobs became the spectrum zone.)
     from app.icons import render_knob_face
-    pan = config.pages[0].encoders["knob_2"]   # range = Track Pan
+    sends_idx_ui = next(i for i, p in enumerate(config.pages)
+                        if p.name == "Sends")
+    pan = config.pages[sends_idx_ui].encoders["knob_3"]   # range = Track Pan
     bridge.state.strs["/track/1/panStr"] = "-40.0 %"
     assert knob_readout_text(pan, bridge.state) == "-40.0 %"
     for v in (0, 64, 127):

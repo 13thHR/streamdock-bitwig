@@ -126,7 +126,7 @@ class EncoderMap:
     value: int = 64             # current absolute CC value (0-127)
     invert: bool = False        # reverse rotation direction
     label: str = ""
-    mode: str = "cc"            # "cc" | "osc" | "sim"
+    mode: str = "cc"            # "cc" | "osc" | "sim" | "none"
     osc_address: str = ""       # OSC address sent in mode "osc"
     sim: str = ""               # mode "sim": function spec "<mod>_<wheel|arrows>"
                                 # (e.g. "ctrl_wheel"); the knob simulates that
@@ -168,6 +168,10 @@ class Page:
     buttons: Dict[str, ButtonMap] = field(default_factory=dict)
     encoders: Dict[str, EncoderMap] = field(default_factory=dict)
     swipes: Dict[str, ButtonMap] = field(default_factory=dict)
+    # Strip pad numbers (1-4) whose face draws the 16-band LED spectrum
+    # meter instead of the knob read-out (the old send zone). The knobs
+    # there are inert (mode "none", no ranges).
+    spectrum_keys: List[int] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -175,6 +179,7 @@ class Page:
             "buttons": {k: asdict(v) for k, v in self.buttons.items()},
             "encoders": {k: asdict(v) for k, v in self.encoders.items()},
             "swipes": {k: asdict(v) for k, v in self.swipes.items()},
+            "spectrum_keys": list(self.spectrum_keys),
         }
 
     @classmethod
@@ -186,6 +191,7 @@ class Page:
                          for k, v in data.get("encoders", {}).items()}
         page.swipes = {k: _build(ButtonMap, v)
                        for k, v in data.get("swipes", {}).items()}
+        page.spectrum_keys = [int(k) for k in data.get("spectrum_keys", [])]
         return page
 
 
@@ -315,6 +321,9 @@ class AppConfig:
         # A Moss-only deck never sends MIDI: translate stale MIDI mappings
         # once, keeping them for a lossless toggle back.
         ensure_moss_translation(cfg)
+        # The sends-era restructure (Sends page + spectrum zone) applies to
+        # configs saved before it, once and idempotently.
+        _migrate_send_zone(cfg)
         return cfg
 
     def save(self, path: Path | str) -> None:
@@ -416,7 +425,7 @@ _CUSTOM_LCD = [
 _PAGE_ENCODERS = {
     name: [("Knob 1", 20), ("Knob 2", 21), ("Knob 3", 22), ("Knob 4", 23)]
     for name in ("Transport", "Track", "Device", "Clips", "Editing",
-                 "Navigation", "Mixer", "Project", "Custom")
+                 "Navigation", "Mixer", "Sends", "Project", "Custom")
 }
 
 # Moss OSC button addresses for the starter pages (used when moss_only is on).
@@ -504,17 +513,24 @@ _KEY_TILES = {
 # Starter knob ranges per page: knob index -> list of (label, OSC address).
 # Swiping the deck strip moves every knob to the previous / next entry; the
 # pad above the knob shows the active label + value / VU. All addresses are
-# from the DrivenByMoss manual's OSC chapters (values / master / sends).
-# Send cycles stop at Send 2: the Bitwig tracks here expose only two send
-# slots (Moss reports 3+ with an empty read-out), so Send 3 is not offered.
+# from the DrivenByMoss manual's OSC chapters (values / master).
+# Knobs 2-4 are the spectrum zone: their pads draw the 16-band LED meters
+# (app/spectrum.py) and the knobs are inert. The sends and Track Pan moved
+# to the dedicated Sends page.
 _MIX_KNOBS = [
     [("Track Volume", "/track/selected/volume"),
      ("Master Volume", "/master/volume")],
-    [("Track Pan", "/track/selected/pan"),
-     ("Send 1", "/track/selected/send/1/volume")],
-    [("Send 1", "/track/selected/send/1/volume"),
-     ("Send 2", "/track/selected/send/2/volume")],
+    [],
+    [],
+    [],
+]
+# The dedicated Sends page: the send controls live here now, with pan and
+# master volume for mixing context.
+_SEND_KNOBS = [
+    [("Send 1", "/track/selected/send/1/volume")],
     [("Send 2", "/track/selected/send/2/volume")],
+    [("Track Pan", "/track/selected/pan")],
+    [("Master Volume", "/master/volume")],
 ]
 # Device pages expose up to 8 parameters (Moss /device/param/{1-8}). The
 # knobs cover 1-4 and a strip swipe moves every knob to 5-8, so pages with
@@ -556,11 +572,12 @@ _NAV_KNOB_BANKS = [
     # Bank 0 — Arranger: derived from _ARRANGER_SIM (spec, desc) so the two
     # never drift; stored as (label, mode, spec).
     [(desc, "sim", spec) for spec, desc in _ARRANGER_SIM],
-    # Bank 1 — Mixer: OSC volume / pan / send controls.
+    # Bank 1 — Mixer: OSC volume / pan / master / crossfade (the sends
+    # moved to the dedicated Sends page).
     [("Track Volume", "osc", "/track/selected/volume"),
      ("Track Pan", "osc", "/track/selected/pan"),
-     ("Send 1", "osc", "/track/selected/send/1/volume"),
-     ("Send 2", "osc", "/track/selected/send/2/volume")],
+     ("Master Volume", "osc", "/master/volume"),
+     ("Crossfade", "osc", "/crossfade")],
 ]
 _PAGE_KNOB_BANKS = {"Navigation": _NAV_KNOB_BANKS}
 
@@ -572,20 +589,22 @@ _PAGE_KNOB_RANGES = {
     "Project": _MIX_KNOBS,
     "Device": _DEV_KNOBS,
     "Custom": _DEV_KNOBS,
+    "Sends": _SEND_KNOBS,
+    # Clips knobs 1-3 are the spectrum zone (the sends moved to the Sends
+    # page; Crossfade still lives on the Navigation mixer bank).
     "Clips": [
-        [("Crossfade", "/crossfade"),
-         ("Send 1", "/track/selected/send/1/volume")],
-        [("Send 1", "/track/selected/send/1/volume"),
-         ("Send 2", "/track/selected/send/2/volume")],
-        [("Send 2", "/track/selected/send/2/volume")],
+        [],
+        [],
+        [],
         [("Master Volume", "/master/volume"),
          ("Track Volume", "/track/selected/volume")],
     ],
+    # Editing knobs are sim (arranger shortcuts); the range list is
+    # vestigial - knob 2 kept its sends out for consistency.
     "Editing": [
         [("Track Volume", "/track/selected/volume"),
          ("Track Pan", "/track/selected/pan")],
-        [("Send 1", "/track/selected/send/1/volume"),
-         ("Send 2", "/track/selected/send/2/volume")],
+        [],
         [("Master Volume", "/master/volume")],
         [("Device Param 1", "/device/param/1/value"),
          ("Device Param 2", "/device/param/2/value")],
@@ -619,6 +638,11 @@ def apply_moss_only(cfg: "AppConfig", enabled: bool) -> bool:
         else:
             cfg.pages = default_pages()
     cfg.moss_only = enabled
+    if enabled:
+        # A restored MIDI snapshot predates the Sends page / spectrum
+        # zone: re-apply the restructure so an OSC deck never grows send
+        # knobs back on the mixer pages.
+        _migrate_send_zone(cfg)
     if not 0 <= cfg.active_page < len(cfg.pages):
         cfg.active_page = 0
     return True
@@ -645,7 +669,7 @@ def _translate_page_to_osc(page: Page) -> None:
     # them); just make sure the mode is right. Sim-mode knobs simulate
     # keyboard/mouse input and are mode-agnostic, so they are left alone.
     for em in page.encoders.values():
-        if em.mode == "sim":
+        if em.mode in ("sim", "none"):
             continue
         em.mode = "osc"
 
@@ -672,13 +696,16 @@ def ensure_moss_translation(cfg: "AppConfig") -> None:
         _translate_page_to_osc(page)
 
 
-def _make_page(name: str, lcd: list, keys_overrides=None) -> Page:
+def _make_page(name: str, lcd: list, keys_overrides=None,
+               spectrum_keys=None) -> Page:
     """Build one starter page from an LCD spec list.
 
     The four touch pads carry no command: they are the knob read-outs
-    (value + VU) drawn by the display layer.
+    (value + VU) drawn by the display layer — except the pads listed in
+    ``spectrum_keys``, which draw the 16-band LED spectrum meter.
     """
     page = Page(name=name)
+    page.spectrum_keys = [int(k) for k in (spectrum_keys or [])]
     for key_id in TOUCH_KEY_IDS:
         page.buttons[key_id] = ButtonMap(mode="none", color=KEY_BG)
     for key_id, (label, note, role, icon) in zip(LCD_KEY_IDS, lcd):
@@ -734,18 +761,21 @@ def _make_page(name: str, lcd: list, keys_overrides=None) -> Page:
 def default_pages() -> List[Page]:
     """Starter pages: the pro workflow set (Transport → Custom)."""
     pages = [
-        _make_page("Transport", _TRANSPORT_LCD),
-        _make_page("Track", _TRACK_LCD),
+        _make_page("Transport", _TRANSPORT_LCD, spectrum_keys=[2, 3, 4]),
+        _make_page("Track", _TRACK_LCD, spectrum_keys=[2, 3, 4]),
         _make_page("Device", _DEVICE_LCD),
-        _make_page("Clips", _CLIPS_LCD),
+        _make_page("Clips", _CLIPS_LCD, spectrum_keys=[1, 2, 3]),
         # Editing: "Auto Editor" types keyboard "a" — on Bitwig 6 the
         # automation editor lives inside the Detail Editor Panel, and a key
         # combo reaches it without consuming a Moss action slot.
         _make_page("Editing", _EDITING_LCD,
                    keys_overrides={"auto editor": "a"}),
         _make_page("Navigation", _NAVIGATION_LCD),
-        _make_page("Mixer", _MIXER_LCD),
-        _make_page("Project", _PROJECT_LCD),
+        _make_page("Mixer", _MIXER_LCD, spectrum_keys=[2, 3, 4]),
+        # Sends: the dedicated home of the send knobs — their old pads on
+        # the mixer pages became the spectrum zone.
+        _make_page("Sends", _MIXER_LCD),
+        _make_page("Project", _PROJECT_LCD, spectrum_keys=[2, 3, 4]),
         _make_page("Custom", _CUSTOM_LCD),
     ]
     # Navigation: wire the knob-bank selector keys. Layout Mix / Mixer flip
@@ -771,3 +801,52 @@ def default_config() -> AppConfig:
     cfg.pages = default_pages()
     ensure_moss_translation(cfg)
     return cfg
+
+
+def _migrate_send_zone(cfg: "AppConfig") -> None:
+    """One-time restructure: sends move to a dedicated page, the freed
+    knob pads become the 16-band spectrum zone.
+
+    Idempotent (keyed on the Sends page's presence) and gated on the
+    config actually carrying send-volume knobs — the sends-era
+    fingerprint. Pre-pages legacy configs (no send ranges anywhere) are
+    left exactly as they are. Only knobs that actually carried a send
+    volume are touched, so every other user customisation survives.
+    Navigation keeps its knob banks (the bank spec no longer carries
+    sends); its pads never become a zone.
+    """
+    if any(p.name == "Sends" for p in cfg.pages):
+        return
+
+    def _carries_send(em) -> bool:
+        return any("/send/" in (r.osc_address or "")
+                   and (r.osc_address or "").endswith("/volume")
+                   for r in em.ranges)
+
+    if not any(_carries_send(em) for p in cfg.pages
+               for em in p.encoders.values()):
+        return
+    sends_page = _make_page("Sends", _MIXER_LCD)
+    idx = next((i for i, p in enumerate(cfg.pages) if p.name == "Mixer"),
+               len(cfg.pages) - 1)
+    cfg.pages.insert(idx + 1, sends_page)
+    for page in cfg.pages:
+        if page.name == "Sends":
+            continue
+        zone = []
+        for key_id in ENCODER_IDS:
+            em = page.encoders.get(key_id)
+            if em is None:
+                continue
+            if any("/send/" in (r.osc_address or "")
+                   and (r.osc_address or "").endswith("/volume")
+                   for r in em.ranges):
+                em.ranges = []
+                em.range_index = 0
+                em.osc_address = ""
+                em.mode = "none"   # inert: the pad shows the spectrum
+                zone.append(int(key_id.split("_")[1]))
+        if zone and page.name != "Navigation":
+            page.spectrum_keys = sorted(zone)
+    if not 0 <= cfg.active_page < len(cfg.pages):
+        cfg.active_page = 0

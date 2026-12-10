@@ -60,6 +60,11 @@ class MainWindow(QMainWindow):
         self._pad_timer.setSingleShot(True)
         self._pad_timer.setInterval(60)
         self._pad_timer.timeout.connect(self._flush_pads)
+        # The spectrum zone's LED meters refresh on their own cadence; the
+        # pad dirty-check filters what actually changed since the last tick.
+        self._spectrum_timer = QTimer(self)
+        self._spectrum_timer.setInterval(90)
+        self._spectrum_timer.timeout.connect(self._flush_pads)
         # Bitwig flushes its settings file mid-session; re-read Moss's
         # action names periodically so the Custom page stays in sync.
         self._names_timer = QTimer(self)
@@ -102,6 +107,7 @@ class MainWindow(QMainWindow):
         self._wire()
         self._apply_moss_only(self.config.moss_only, save=False)
         self._full_refresh()
+        self._update_spectrum_timer()
 
     # ---- UI construction ----------------------------------------------
     def _build(self) -> None:
@@ -251,6 +257,7 @@ class MainWindow(QMainWindow):
         # Entering a page re-syncs its device-param knobs to their first
         # live range: a stale swipe layer must not survive a page change.
         self.bridge.resync_knob_layers()
+        self._update_spectrum_timer()
         self._style_page_buttons()
         # Custom page: re-read Moss's action names from Bitwig's settings
         # file before rendering, so the keys show the current labels.
@@ -269,6 +276,7 @@ class MainWindow(QMainWindow):
 
     def _build_device_view(self) -> QWidget:
         self.device_view = DeviceView(self.config, self.bridge.state)
+        self.device_view.spectrum = getattr(self.display, "spectrum", None)
         return self.device_view
 
     def _build_mapping_panel(self) -> QWidget:
@@ -493,6 +501,14 @@ class MainWindow(QMainWindow):
     def _flush_pads(self) -> None:
         self.display.render_pads(self.bridge.state)
         self.device_view.refresh_pads()
+
+    def _update_spectrum_timer(self) -> None:
+        """Run the LED-meter refresh only while a spectrum page is live."""
+        if self.config.page.spectrum_keys:
+            if not self._spectrum_timer.isActive():
+                self._spectrum_timer.start()
+        else:
+            self._spectrum_timer.stop()
 
     def _full_refresh(self) -> None:
         self.device_view.refresh()

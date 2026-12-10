@@ -243,7 +243,7 @@ class MappingPanel(QWidget):
         form = QFormLayout(group)
 
         self.enc_mode = QComboBox()
-        self.enc_mode.addItems(["cc", "osc", "sim"])
+        self.enc_mode.addItems(["cc", "osc", "sim", "none"])
         self.enc_mode.currentIndexChanged.connect(self._on_enc_mode_changed)
         self.enc_mode.currentIndexChanged.connect(self._on_change)
         form.addRow("Mode", self.enc_mode)
