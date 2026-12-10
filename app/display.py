@@ -23,6 +23,10 @@ from .icons import (BITWIG_BLACK, LCD_KEY_SIZE, TOUCH_KEY_SIZE, load_tiles,
 # parameter name; this picks them out of a range's OSC address.
 _PARAM_VOL_RE = re.compile(r"/device/param/([1-8])/value$")
 
+# Mixer sends are rotary knobs in Bitwig's mixer, so they get the same
+# dial face as device params instead of the vertical VU bar volume uses.
+_SEND_RE = re.compile(r"/track/(selected|\d+)/send/[1-8]/volume$")
+
 
 def knob_readout_text(em: Optional[EncoderMap],
                       state: Optional[FeedbackState]) -> str:
@@ -159,6 +163,10 @@ def knob_pad_face(em: Optional[EncoderMap],
                                     text="--" if dead else text, dim=dead)
         return render_dial_face(label=label, value=em.value, text=text,
                                 dim=dead, centered=dial_centered(state, n))
+    if _SEND_RE.match(addr or ""):
+        # Mixer sends are rotary knobs in Bitwig's mixer: same dial face as
+        # device params, not the vertical bar volume uses.
+        return render_dial_face(label=label, value=em.value, text=text)
     return render_knob_face(label=label, value=em.value,
                             text=text, horizontal=addr.endswith("/pan"))
 
