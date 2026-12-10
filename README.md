@@ -10,6 +10,9 @@ talking to Bitwig through the **DrivenByMoss** extension over **OSC (UDP)** —
 no controller script — while Moss pushes transport state back so the deck's
 LCD keys light up.
 
+![The bridge app: N4 replica deck view with live pad faces and the mapping
+drawer open](docs/screenshot.png)
+
 ```
                        ┌───────────────── OSC / UDP ──────────────────┐
                        ▼                                             │
