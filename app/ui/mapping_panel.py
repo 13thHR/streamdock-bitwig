@@ -84,6 +84,12 @@ class MappingPanel(QWidget):
     # ---- construction --------------------------------------------------
     def _build(self) -> None:
         root = QVBoxLayout(self)
+        # The field descriptions and the control title are plain QLabels:
+        # the main window's dark theme styles the inputs and group boxes
+        # but leaves these on the default palette, i.e. black text that
+        # disappears on the dark drawer. Mid-gray keeps them readable
+        # without shouting like the group titles.
+        self.setStyleSheet("QLabel { color: #9a9aa2; }")
         self.title = QLabel("Select a control on the deck")
         self.title.setStyleSheet("font-size: 15px; font-weight: bold;")
         root.addWidget(self.title)
