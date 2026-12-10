@@ -6,6 +6,7 @@ hardware and no MIDI ports.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -215,16 +216,31 @@ def main() -> int:
     ok &= check("enabled send at vol 0: bare volume write, no toggle",
                 len(recorder.sent) == 1
                 and recorder.sent[0][0] == "/track/3/send/1/volume")
-    # Disabled send: explicit enable (value 1) before the volume write -
-    # a valueless toggle would flip an already-enabled send off.
+    # Disabled send: the enable toggle goes out immediately; the volume
+    # write follows a beat later (Bitwig commits the enabled flip only
+    # after the command burst carrying the toggle has been processed).
+    # A valueless toggle would flip an already-enabled send off, so the
+    # gate reads the activation feedback, never the volume.
+    import app.bridge as _bm
     osc_bridge._handle_osc_message("/track/3/send/1/activated", [0])
     recorder.sent.clear()
+    _saved_delay = _bm._SEND_WAKE_DELAY
+    _bm._SEND_WAKE_DELAY = 0.05
     osc_bridge._on_knob_rotate(
         ControlEvent("knob_rotate", knob=3, direction="right"))
-    ok &= check("disabled send: enable first, then volume",
+    ok &= check("disabled send: enable goes out immediately",
+                len(recorder.sent) == 1
+                and recorder.sent[0] == ("/track/3/send/1/activated", 1))
+    osc_bridge._on_knob_rotate(
+        ControlEvent("knob_rotate", knob=3, direction="right"))
+    ok &= check("second rotation in flight: no re-toggle",
                 len(recorder.sent) == 2
-                and recorder.sent[0] == ("/track/3/send/1/activated", 1)
                 and recorder.sent[1][0] == "/track/3/send/1/volume")
+    time.sleep(0.2)
+    ok &= check("disabled send: volume write lands a beat later",
+                len(recorder.sent) == 3
+                and recorder.sent[2][0] == "/track/3/send/1/volume")
+    _bm._SEND_WAKE_DELAY = _saved_delay
     osc_bridge._handle_osc_message("/track/3/send/1/activated", [1])
     osc_bridge._handle_osc_message("/track/3/send/1/volume", [4])
     recorder.sent.clear()

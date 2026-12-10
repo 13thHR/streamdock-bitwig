@@ -9,6 +9,7 @@ sysex feedback stream emitted by the Bitwig controller script and keeps a
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -31,6 +32,11 @@ _CUSTOM_ACTION_KEYS = ("key_10", "key_11", "key_12", "key_5", "key_6", "key_7")
 # stuck at volume 0 (they ignore bare OSC writes until their activation
 # is nudged — verified live against Moss 26.6.5).
 _OSC_SEND_RE = re.compile(r"/track/([1-8])/send/([1-8])/(activated|volume)$")
+
+# Beat behind the enable-toggle before a send's volume write goes out:
+# Bitwig commits the enabled flip only after the command burst that carries
+# the toggle has been processed (seconds test against this).
+_SEND_WAKE_DELAY = 0.25
 _OSC_SEND_VOL_RE = re.compile(r"/track/([1-8])/send/([1-8])/volume$")
 # Device-parameter feedback: names label the pads, exists flags keep the
 # range cycle off dead slots, values sync the dial needles.
@@ -167,6 +173,9 @@ class Bridge:
         # Device-param values we wrote, so Moss's delayed echo of our own
         # write does not sync the dial needle backwards.
         self._param_last_write: Dict[int, int] = {}
+        # Sends whose activation we have just toggled on: the volume write
+        # waits a beat behind the enable (see _on_knob_rotate).
+        self._send_wake_pending: set = set()
 
     def attach(self) -> None:
         if self._attached:
@@ -331,6 +340,10 @@ class Bridge:
             key = (int(m.group(1)), int(m.group(2)))
             slot = self.state.sends.setdefault(key, {})
             slot["act" if m.group(3) == "activated" else "vol"] = val
+            if m.group(3) == "activated" and val:
+                # Moss confirms the enable: the pending volume write may
+                # follow bare writes now.
+                self._send_wake_pending.discard(key)
             return
         # Device on/off feedback: Moss pushes /device/bypass (1 = the
         # device is bypassed). The Device On/Off key's rim shows the
@@ -652,27 +665,42 @@ class Bridge:
                 # A disabled send ignores bare volume writes; enable it
                 # explicitly first (see the wake block below).
                 wake = _OSC_SEND_VOL_RE.match(resolved)
+                delayed_write = False
                 if wake is not None:
                     key = (int(wake.group(1)), int(wake.group(2)))
                     st = self.state.sends.get(key)
                     if st is not None and st.get("act", 1) == 0:
-                        # Disabled send: enable it explicitly (value 1) so
-                        # the volume write that follows applies. The
-                        # valueless /activated message is a TOGGLE — gating
-                        # on vol == 0 used it and flipped already-enabled
-                        # sends OFF (volume 0 is a send's normal fresh
-                        # state), so every rotation blinked the send in
-                        # Bitwig instead of moving its level. Enabled or
-                        # unknown state takes the bare write.
-                        self.send_osc(
-                            f"/track/{key[0]}/send/{key[1]}/activated", 1)
+                        # Disabled send: Bitwig drops volume writes into a
+                        # disabled send, so enable it first. /activated is a
+                        # blind TOGGLE (its value is ignored by Moss), so the
+                        # gate must read the activation feedback, never the
+                        # volume. Bitwig commits the enabled flip only after
+                        # this burst of OSC commands has been processed, so a
+                        # volume write in the same burst still sees the
+                        # disabled send and is dropped: queue it a beat behind
+                        # the enable instead. A second rotation while the
+                        # enable is still in flight must not toggle again
+                        # (that would flip the send back off).
+                        if key not in self._send_wake_pending:
+                            self._send_wake_pending.add(key)
+                            self.send_osc(
+                                f"/track/{key[0]}/send/{key[1]}/activated", 1)
+                            delayed_write = True
                 pm = _DEVICE_PARAM_RE.match(resolved)
                 if pm is not None and pm.group(2) == "value":
                     # Remember the written value so Moss's delayed echo of
                     # it does not sync the needle backwards.
                     self._param_last_write[int(pm.group(1))] = scaled
-                self.osc.send(self.config.osc_host, self.config.osc_port,
-                              resolved, scaled)
+                if delayed_write:
+                    timer = threading.Timer(
+                        _SEND_WAKE_DELAY, self.osc.send,
+                        args=(self.config.osc_host, self.config.osc_port,
+                              resolved, scaled))
+                    timer.daemon = True
+                    timer.start()
+                else:
+                    self.osc.send(self.config.osc_host, self.config.osc_port,
+                                  resolved, scaled)
         elif not self.moss_only:
             rng = em.current_range()
             control = rng.cc if rng is not None and rng.cc is not None else em.control
