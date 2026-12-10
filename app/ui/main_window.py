@@ -248,6 +248,9 @@ class MainWindow(QMainWindow):
     def _on_page_changed(self) -> None:
         """Refresh everything that depends on the active page."""
         self._last_active_page = self.config.active_page
+        # Entering a page re-syncs its device-param knobs to their first
+        # live range: a stale swipe layer must not survive a page change.
+        self.bridge.resync_knob_layers()
         self._style_page_buttons()
         # Custom page: re-read Moss's action names from Bitwig's settings
         # file before rendering, so the keys show the current labels.

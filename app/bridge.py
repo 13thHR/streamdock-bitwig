@@ -378,6 +378,10 @@ class Bridge:
                     self.state.param_centered.clear()
                     self.osc.send(self.config.osc_host,
                                   self.config.osc_port, "/refresh")
+                # New device, new param set: land every device-param knob
+                # on its first live range so the strips read in Bitwig's
+                # panel order again (swipe layers must not carry over).
+                self.resync_knob_layers()
             return
         # Device-param page name: Moss pushes it on every param-page switch.
         # The switch push carries names/values but NOT exists flags, so one
@@ -400,6 +404,9 @@ class Bridge:
                     self.state.param_centered.clear()
                     self.osc.send(self.config.osc_host,
                                   self.config.osc_port, "/refresh")
+                # Param page switched: same re-sync - the new page's
+                # parameters start at layer 1, like the panel presents them.
+                self.resync_knob_layers()
             return
         # Device-param state: names label the pads, exists flags keep the
         # range cycle off dead slots, values sync the dial needles. Moss
@@ -840,6 +847,15 @@ class Bridge:
             self._cycle_one_range(em, forward)
         self._notify()
 
+    def _slot_dead(self, em, idx: int) -> bool:
+        """True when ``em``'s range ``idx`` is a device-param slot Moss
+        reports dead on the current page. Unknown exists state never
+        counts as dead (better a dead slide than a stuck one)."""
+        m = _DEVICE_PARAM_RE.match(em.ranges[idx].osc_address or "")
+        return bool(m is not None and m.group(2) == "value"
+                    and self.state.param_exists.get(int(m.group(1)), True)
+                    is False)
+
     def _cycle_one_range(self, em, forward: bool) -> None:
         """cycle_range() with dead device-param slots skipped. Unknown
         exists state never skips (better a dead slide than a stuck one)."""
@@ -849,12 +865,10 @@ class Bridge:
         idx = em.range_index
         for _ in range(n):
             idx = (idx + (1 if forward else -1)) % n
-            m = _DEVICE_PARAM_RE.match(em.ranges[idx].osc_address or "")
-            if m is not None and m.group(2) == "value" \
-                    and self.state.param_exists.get(int(m.group(1)), True) \
-                    is False:
+            if self._slot_dead(em, idx):
                 continue  # dead slot: try the next one
             em.range_index = idx
+            m = _DEVICE_PARAM_RE.match(em.ranges[idx].osc_address or "")
             if m is not None and m.group(2) == "value":
                 # Seed the encoder position from the slot's known value:
                 # the knob was not tracking this slot until now.
@@ -863,6 +877,51 @@ class Bridge:
                     em.value = max(0, min(127, known))
             return
         # Every candidate is dead: stay where we are.
+
+    def _resync_one(self, em) -> bool:
+        """Land ``em`` on its first live range (its slot 1 when alive) and
+        seed the knob position from that slot's known value. Returns True
+        when the knob moved or re-seeded."""
+        n = len(em.ranges)
+        if n == 0:
+            return False
+        idx = 0
+        for cand in range(n):
+            if not self._slot_dead(em, cand):
+                idx = cand
+                break
+        moved = em.range_index != idx
+        em.range_index = idx
+        m = _DEVICE_PARAM_RE.match(em.ranges[idx].osc_address or "")
+        if m is not None and m.group(2) == "value":
+            known = self.state.param_values.get(int(m.group(1)))
+            if known is not None:
+                val = max(0, min(127, known))
+                if em.value != val:
+                    em.value = val
+                    moved = True
+        return moved
+
+    def resync_knob_layers(self) -> None:
+        """Land every device-param knob on its first live range.
+
+        The dead-slot skip in ``_cycle_one_range`` moves knobs unevenly on
+        pages with fewer than eight parameters, so the knobs can end up on
+        DIFFERENT swipe layers - the strips then read out of Bitwig's panel
+        order (the perceived "zigzag": e.g. knobs 1/3 on layer 1 while 2/4
+        sit on layer 2). Re-sync on every context change (Bitwig device or
+        param-page switch, deck page entry) so the deck always presents
+        params 1-4 and the swipe layer 5-8. Knobs without device-param
+        ranges (mixer, sim) keep their position - they never drift."""
+        touched = False
+        for em in self.config.encoders.values():
+            if not any(_DEVICE_PARAM_RE.match(r.osc_address or "")
+                       for r in em.ranges):
+                continue
+            if self._resync_one(em):
+                touched = True
+        if touched:
+            self._notify()
 
     def _select_knob_bank(self, index: int) -> None:
         """Flip the active page's knobs to knob bank ``index`` (see

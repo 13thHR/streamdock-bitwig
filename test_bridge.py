@@ -277,6 +277,44 @@ def main() -> int:
     osc_bridge._cycle_ranges(True)
     ok &= check("live slot takes the cycle once it exists",
                 osc_config.encoders["knob_2"].range_index == 1)
+    # --- swipe-layer drift: the dead-slot skip moves knobs unevenly, so
+    # they end up on different layers and the strips read out of panel
+    # order (the "zigzag"). Every context change must re-sync them. ---
+    for k in (1, 2, 3, 4):
+        osc_config.encoders[f"knob_{k}"].range_index = 0
+    osc_bridge.state.param_exists[7] = False
+    osc_bridge.state.param_exists[8] = False
+    osc_bridge._cycle_ranges(True)
+    ok &= check("dead slots drift the knobs onto different layers",
+                osc_config.encoders["knob_1"].range_index == 1
+                and osc_config.encoders["knob_2"].range_index == 1
+                and osc_config.encoders["knob_3"].range_index == 0
+                and osc_config.encoders["knob_4"].range_index == 0)
+    osc_bridge.state.param_values[2] = 33
+    osc_config.encoders["knob_2"].value = 0
+    saved_name = osc_bridge.state.device_name
+    osc_bridge._handle_osc_message("/device/name", ["Drift-Check"])
+    ok &= check("device change re-syncs every knob to layer 1",
+                all(osc_config.encoders[f"knob_{k}"].range_index == 0
+                    for k in (1, 2, 3, 4)))
+    ok &= check("device change re-seed values the re-synced knob",
+                osc_config.encoders["knob_2"].value == 33)
+    osc_bridge.state.device_name = saved_name
+    for k in (1, 2, 3, 4):
+        osc_config.encoders[f"knob_{k}"].range_index = 0
+    osc_bridge._cycle_ranges(True)
+    saved_page = osc_bridge.state.device_page_name
+    osc_bridge.state.device_page_name = "Perform"
+    osc_bridge._handle_osc_message("/device/page/selected/name", ["Main"])
+    ok &= check("param-page change re-syncs every knob to layer 1",
+                all(osc_config.encoders[f"knob_{k}"].range_index == 0
+                    for k in (1, 2, 3, 4)))
+    osc_bridge.state.device_page_name = saved_page
+    osc_bridge.state.param_exists.pop(7, None)
+    osc_bridge.state.param_exists.pop(8, None)
+    osc_bridge.state.param_values.pop(2, None)
+    for k in (1, 2, 3, 4):
+        osc_config.encoders[f"knob_{k}"].range_index = 0
     # Names / valueStr / exists are captured from Moss feedback.
     osc_bridge._handle_osc_message("/device/param/1/name", ["Filt Freq"])
     osc_bridge._handle_osc_message("/device/param/1/valueStr", ["70.5 Hz"])
