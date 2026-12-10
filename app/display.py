@@ -256,7 +256,7 @@ class DisplayController:
                 continue
             label = knob_label(em, state)
             text = knob_readout_text(em, state)
-            sig = (label, em.value, text)
+            sig = (label, em.mode, em.value, text)
             if self._pad_sigs.get(knob) == sig:
                 continue
             self._pad_sigs[knob] = sig

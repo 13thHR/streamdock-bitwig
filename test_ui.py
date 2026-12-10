@@ -274,6 +274,25 @@ def main() -> int:
         "selecting a control opens the mapping drawer"
     print("  [PASS] subpage strip + mapping drawer")
 
+    # --- Regression: a knob-bank flip must re-push the pads ---
+    # Flipping the bank swaps each knob's label/mode without moving its
+    # value; the pad re-push snapshot has to notice that, or the pads stay
+    # stale until the next page switch (the bug this guards).
+    nav_idx = next(i for i, p in enumerate(window.config.pages)
+                   if p.name == "Navigation")
+    window.config.set_active_page(nav_idx)
+    window._last_active_page = nav_idx        # keep _on_bridge_update from re-switching
+    snap0 = window._encoder_snapshot()
+    window.bridge._select_knob_bank(1)        # Layout Mix -> mixer (OSC) bank
+    snap1 = window._encoder_snapshot()
+    assert snap0 != snap1, "bank flip must change the encoder snapshot"
+    assert window.config.encoders["knob_1"].label == "Track Volume"
+    assert window.config.encoders["knob_1"].mode == "osc"
+    window.bridge._select_knob_bank(0)        # back to the arranger (sim) bank
+    assert window.config.encoders["knob_1"].label == "Zoom"
+    window.config.set_active_page(0)
+    print("  [PASS] knob-bank flip changes the pad snapshot (re-push)")
+
     window.close()
     print("UI TEST OK")
     return 0

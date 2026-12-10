@@ -411,8 +411,12 @@ class MainWindow(QMainWindow):
         self._save(silent=True)
 
     def _encoder_snapshot(self):
-        """(value, range) per knob — changes mean the pads must be redrawn."""
-        return tuple((em.value, em.range_index)
+        """(label, mode, value, range) per knob — changes mean the pads must
+        be redrawn. Label and mode are included because a knob-bank flip
+        (e.g. Navigation's Layout Mix / Arrange) swaps the pad's function and
+        face without moving any value, so a value-only snapshot missed it and
+        the pads stayed stale until the next page switch."""
+        return tuple((em.label, em.mode, em.value, em.range_index)
                      for em in self.config.encoders.values())
 
     def _on_bridge_update(self) -> None:
