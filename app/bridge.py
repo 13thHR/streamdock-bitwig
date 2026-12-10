@@ -66,6 +66,7 @@ _MENU_STEP = 21
 import mido
 
 from .config import BANK_MODES, PAGE_MODES, RANGE_MODES, AppConfig
+from .keystrokes import send_combo
 from .moss_actions import read_action_names
 from .device import ControlEvent, _BaseDevice
 from .midi import MidiBridge
@@ -537,6 +538,13 @@ class Bridge:
             # Page navigation: act on the press edge only.
             if ev.state == 1:
                 self._change_page(bm.mode)
+            return
+        if bm.mode == "keys":
+            # Simulated keystrokes into the focused window (Bitwig is
+            # auto-focused first; app/keystrokes.py drops the combo when
+            # Bitwig isn't running). Press edge only, like every other mode.
+            if ev.state == 1 and bm.keys:
+                send_combo(bm.keys)
             return
         if bm.mode == "osc":
             # OSC control (e.g. DrivenByMoss): fire on the press edge.

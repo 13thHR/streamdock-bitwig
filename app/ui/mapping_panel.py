@@ -163,7 +163,7 @@ class MappingPanel(QWidget):
 
         self.mode = QComboBox()
         self.mode.addItems(["note", "cc", "none", "page_prev", "page_next",
-                            "range_prev", "range_next", "osc",
+                            "range_prev", "range_next", "osc", "keys",
                             "bank_up", "bank_down"])
         self.mode.currentTextChanged.connect(self._on_mode_changed)
         form.addRow("Mode", self.mode)
@@ -212,6 +212,16 @@ class MappingPanel(QWidget):
 
         self.osc_arg = self._spin(-1, 127)
         form.addRow("OSC arg (-1 = none)", self.osc_arg)
+
+        self.keys_edit = QLineEdit()
+        self.keys_edit.setPlaceholderText("e.g. f  or  ctrl+shift+a")
+        self.keys_edit.textChanged.connect(self._on_change)
+        self.keys_edit.setToolTip(
+            "Keyboard combo typed when the key is pressed (mode \"keys\"). "
+            "Bitwig is brought to the front first; the combo is dropped if "
+            "Bitwig isn't running. Assign the combo in Bitwig under "
+            "Dashboard → Settings → Shortcuts.")
+        form.addRow("Keyboard combo", self.keys_edit)
 
         for w in (self.channel, self.note, self.velocity, self.cc,
                   self.press_value, self.release_value, self.osc_arg):
@@ -333,6 +343,7 @@ class MappingPanel(QWidget):
                 self.osc_addr.setText(bm.osc_address)
                 self.osc_arg.setValue(bm.osc_arg
                                       if bm.osc_arg is not None else -1)
+                self.keys_edit.setText(bm.keys)
                 self._on_mode_changed(bm.mode)
         finally:
             self._loading = False
@@ -341,6 +352,7 @@ class MappingPanel(QWidget):
         is_note = mode == "note"
         is_cc = mode == "cc"
         is_osc = mode == "osc"
+        is_keys = mode == "keys"
         self.note.setEnabled(is_note)
         self.velocity.setEnabled(is_note)
         self.cc.setEnabled(is_cc)
@@ -348,6 +360,7 @@ class MappingPanel(QWidget):
         self.release_value.setEnabled(is_cc)
         self.osc_addr.setEnabled(is_osc)
         self.osc_arg.setEnabled(is_osc)
+        self.keys_edit.setEnabled(is_keys)
 
     # ---- write back ----------------------------------------------------
     def _on_change(self) -> None:
@@ -385,4 +398,5 @@ class MappingPanel(QWidget):
             bm.osc_address = self.osc_addr.text().strip()
             bm.osc_arg = (None if self.osc_arg.value() < 0
                           else self.osc_arg.value())
+            bm.keys = self.keys_edit.text().strip()
         self.config_changed.emit()

@@ -60,7 +60,8 @@ ICON_CHOICES = ("", "play", "stop", "record")
 class ButtonMap:
     """What a physical button (LCD key, touch soft key, or swipe) sends."""
 
-    mode: str = "note"          # "note" | "cc" | "none" | "page_prev" | "page_next"
+    mode: str = "note"          # "note" | "cc" | "none" | "keys" | "osc"
+                                # | "page_prev" | "page_next" | ...
     channel: int = 0            # MIDI channel 0-15
     note: int = 60              # MIDI note number (mode == "note")
     velocity: int = 127
@@ -82,6 +83,9 @@ class ButtonMap:
     osc_followup: tuple = ()      # extra addresses sent right after the
                                 # button's own command (e.g. Stop All chains
                                 # /stop so the transport halts too)
+    keys: str = ""               # keyboard combo typed in mode "keys"
+                                # (e.g. "a", "ctrl+shift+a"); Bitwig is
+                                # auto-focused first — see app/keystrokes.py
 
 
 @dataclass

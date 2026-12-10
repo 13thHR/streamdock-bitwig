@@ -261,6 +261,24 @@ map yourself is sent verbatim.
 Encoder values are scaled to **Value max** — set it to Moss's **Value
 resolution** (its bundled template uses 128) so the full range lines up.
 
+### Keyboard shortcuts (keys mode)
+
+Any button can also **type a keyboard combo** into Bitwig instead of sending
+OSC or MIDI: set the button's **Mode** to `keys` and enter the combo in the
+**Keyboard combo** field (e.g. `f`, `ctrl+shift+a`, `alt+comma`). The app
+brings the Bitwig window to the front first, so the strokes always land in
+Bitwig — if Bitwig isn't running the combo is dropped, never typed blind.
+
+Bitwig 6 lets you bind *any* program function to a key combo: **Dashboard →
+Settings → Shortcuts**, find the action, click **+**, press your combo. Then
+point an N4 key at it. This is the zero-slot way to reach commands Moss
+doesn't expose over OSC (e.g. the automation sub-editor).
+
+Notes: combos are case-insensitive; modifiers may be written in any order
+(`shift+ctrl+a` = `ctrl+shift+a`); named keys include `f1`–`f24`, `space`,
+`enter`, `esc`, `tab`, arrows, `comma`, `period`, `plus`, …; with Bitwig
+focused, CAPS LOCK makes the keyboard transmit notes instead of commands.
+
 ## Configuration
 
 Mappings, labels, colours, pages and port choices live in `config/config.json`

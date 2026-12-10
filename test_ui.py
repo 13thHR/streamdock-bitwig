@@ -44,6 +44,19 @@ def main() -> int:
     assert config.buttons["key_5"].label == "HelloBitwig", config.buttons["key_5"].label
     print("  [PASS] label edit writes to config")
 
+    # "keys" mode: combo field enabled only in that mode, writes back.
+    mp = window.mapping_panel
+    modes = [mp.mode.itemText(i) for i in range(mp.mode.count())]
+    assert "keys" in modes, modes
+    mp.mode.setCurrentText("keys")
+    assert mp.keys_edit.isEnabled()
+    mp.keys_edit.setText("ctrl+shift+a")
+    assert config.buttons["key_5"].mode == "keys"
+    assert config.buttons["key_5"].keys == "ctrl+shift+a"
+    mp.mode.setCurrentText("osc")
+    assert not mp.keys_edit.isEnabled()
+    print("  [PASS] keys mode + combo field write to config")
+
     # Encoder selection + level cycling through the UI path.
     window.device_view._select("knob_1")
     before = config.encoders["knob_1"].level
