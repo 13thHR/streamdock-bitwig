@@ -98,6 +98,20 @@ def dial_centered(state: Optional[FeedbackState], n: int) -> bool:
     return any(w in name for w in _CENTERED_WORDS)
 
 
+# Human-readable hint for a sim knob's function spec (shown under the label
+# on the pad, e.g. "ctrl_wheel" -> "Ctrl + Wheel").
+_SIM_HINTS = {
+    "ctrl_wheel": "Ctrl + Wheel",
+    "shift_wheel": "Shift + Wheel",
+    "alt_arrows": "Alt + Up/Down",
+    "ctrl_arrows": "Ctrl + Up/Down",
+}
+
+
+def _sim_hint(spec: str) -> str:
+    return _SIM_HINTS.get((spec or "").strip().lower(), spec or "")
+
+
 def knob_pad_face(em: Optional[EncoderMap],
                   state: Optional[FeedbackState] = None):
     """The secondary-display face for the pad above knob ``em``.
@@ -105,12 +119,16 @@ def knob_pad_face(em: Optional[EncoderMap],
     Shows the active range's label + the live value / VU. Device-param
     knobs get the rotary-dial face (they are dial controls), greyed when
     the slot does not exist on the current device page and centre-
-    referenced for pitch-like params. Tapping the pad still fires its
-    button mapping (kept for now; the commands move to the main LCD row
-    when the pages are reworked).
+    referenced for pitch-like params. Sim-mode knobs show their function
+    description + the shortcut they simulate. Tapping the pad still fires
+    its button mapping (kept for now; the commands move to the main LCD
+    row when the pages are reworked).
     """
     if em is None:
         return render_knob_face("", 0)
+    if em.mode == "sim":
+        return render_text_face(top=em.label, bottom=_sim_hint(em.sim),
+                                size=TOUCH_KEY_SIZE)
     rng = em.current_range()
     addr = rng.osc_address if rng is not None else ""
     label = knob_label(em, state)

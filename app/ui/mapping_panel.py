@@ -151,11 +151,15 @@ class MappingPanel(QWidget):
 
     def _on_enc_mode_changed(self, mode: str) -> None:
         is_cc = mode == "cc"
+        is_osc = mode == "osc"
+        is_sim = mode == "sim"
         self.enc_cc.setEnabled(is_cc)
         self.coarse.setEnabled(is_cc)
         self.medium.setEnabled(is_cc)
         self.fine.setEnabled(is_cc)
-        self.enc_osc.setEnabled(not is_cc)
+        self.enc_osc.setEnabled(is_osc)
+        self.enc_sim.setEnabled(is_sim)
+        self.enc_label.setEnabled(is_sim)
 
     def _build_button_group(self) -> QGroupBox:
         group = QGroupBox("Button / key")
@@ -233,7 +237,7 @@ class MappingPanel(QWidget):
         form = QFormLayout(group)
 
         self.enc_mode = QComboBox()
-        self.enc_mode.addItems(["cc", "osc"])
+        self.enc_mode.addItems(["cc", "osc", "sim"])
         self.enc_mode.currentIndexChanged.connect(self._on_enc_mode_changed)
         self.enc_mode.currentIndexChanged.connect(self._on_change)
         form.addRow("Mode", self.enc_mode)
@@ -241,6 +245,22 @@ class MappingPanel(QWidget):
         self.enc_osc = QLineEdit()
         self.enc_osc.textChanged.connect(self._on_change)
         form.addRow("OSC address", self.enc_osc)
+
+        self.enc_sim = QLineEdit()
+        self.enc_sim.setPlaceholderText("ctrl_wheel / alt_arrows / …")
+        self.enc_sim.textChanged.connect(self._on_change)
+        self.enc_sim.setToolTip(
+            "Sim-mode function: \"<modifier>_<wheel|arrows>\" — e.g. "
+            "ctrl_wheel (zoom), shift_wheel (scroll), alt_arrows (resize "
+            "tracks), ctrl_arrows (navigate tracks). Turning the knob "
+            "simulates that Bitwig shortcut instead of sending OSC/MIDI.")
+        form.addRow("Sim function", self.enc_sim)
+
+        self.enc_label = QLineEdit()
+        self.enc_label.textChanged.connect(self._on_change)
+        self.enc_label.setToolTip(
+            "Description drawn on the pad above the knob (sim mode).")
+        form.addRow("Pad description", self.enc_label)
 
         self.enc_channel = self._spin(0, 15)
         form.addRow("MIDI channel", self.enc_channel)
@@ -320,6 +340,8 @@ class MappingPanel(QWidget):
                 self.invert.setChecked(em.invert)
                 self.enc_mode.setCurrentText(em.mode)
                 self.enc_osc.setText(em.osc_address)
+                self.enc_sim.setText(em.sim)
+                self.enc_label.setText(em.label)
             else:
                 self.title.setText(self._control_id.replace("_", " ").title())
                 self._button_group.setVisible(True)
@@ -380,6 +402,11 @@ class MappingPanel(QWidget):
             em.invert = self.invert.isChecked()
             em.mode = self.enc_mode.currentText()
             em.osc_address = self.enc_osc.text().strip()
+            em.sim = self.enc_sim.text().strip()
+            if em.mode == "sim":
+                # Only sim mode uses the encoder's own label (as the pad
+                # description); cc/osc labels come from the knob ranges.
+                em.label = self.enc_label.text().strip()
         else:
             bm = self._button_store().get(self._control_id)
             if bm is None:

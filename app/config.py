@@ -121,8 +121,11 @@ class EncoderMap:
     value: int = 64             # current absolute CC value (0-127)
     invert: bool = False        # reverse rotation direction
     label: str = ""
-    mode: str = "cc"            # "cc" | "osc"
+    mode: str = "cc"            # "cc" | "osc" | "sim"
     osc_address: str = ""       # OSC address sent in mode "osc"
+    sim: str = ""               # mode "sim": function spec "<mod>_<wheel|arrows>"
+                                # (e.g. "ctrl_wheel"); the knob simulates that
+                                # Bitwig shortcut instead of sending OSC/MIDI
     ranges: List[EncoderRange] = field(default_factory=list)
     range_index: int = 0        # active entry of ``ranges``
 
@@ -524,6 +527,19 @@ _DEV_KNOBS = [
     [("Device Param 4", "/device/param/4/value"),
      ("Device Param 8", "/device/param/8/value")],
 ]
+# Arranger zoom / scroll knobs. On these pages each rotary knob simulates a
+# Bitwig keyboard/mouse shortcut (via app/keystrokes.py) instead of sending
+# OSC/MIDI, and its pad shows the function. Spec = "<modifier>_<wheel|arrows>";
+# a clockwise turn is "up" / zoom-in (invert the knob to flip). Bitwig side:
+# these are Bitwig's own arranger shortcuts, so no Moss action slot is used.
+_ARRANGER_SIM = [
+    ("ctrl_wheel", "Zoom"),            # Ctrl + wheel: zoom the timeline
+    ("shift_wheel", "Scroll"),         # Shift + wheel: scroll horizontally
+    ("alt_arrows", "Resize Tracks"),   # Alt + Up/Down: resize tracks
+    ("ctrl_arrows", "Navigate Tracks"),  # Ctrl + Up/Down: move track cursor
+]
+_PAGE_SIM_KNOBS = {"Editing": _ARRANGER_SIM, "Navigation": _ARRANGER_SIM}
+
 _PAGE_KNOB_RANGES = {
     "Transport": _MIX_KNOBS,
     "Track": _MIX_KNOBS,
@@ -602,8 +618,11 @@ def _translate_page_to_osc(page: Page) -> None:
                 bm.osc_address = entry
         bm.osc_followup = _OSC_FOLLOWUPS.get(bm.osc_address, ())
     # Encoders speak OSC through their knob ranges (the strip swipe cycles
-    # them); just make sure the mode is right.
+    # them); just make sure the mode is right. Sim-mode knobs simulate
+    # keyboard/mouse input and are mode-agnostic, so they are left alone.
     for em in page.encoders.values():
+        if em.mode == "sim":
+            continue
         em.mode = "osc"
 
 
@@ -663,15 +682,24 @@ def _make_page(name: str, lcd: list, keys_overrides=None) -> Page:
             bm.note = note
         page.buttons[key_id] = bm
     ranges = _PAGE_KNOB_RANGES.get(name, [])
+    sim_knobs = _PAGE_SIM_KNOBS.get(name)
     for i, (key_id, (label, cc)) in enumerate(zip(ENCODER_IDS,
                                                   _PAGE_ENCODERS[name])):
         em = EncoderMap(control=cc, label=label)
-        em.ranges = [EncoderRange(label=rl, osc_address=ra)
-                     for rl, ra in ranges[i]] if i < len(ranges) else []
-        if em.ranges:
-            # Keep the legacy single-address field in sync (fallback + MIDI
-            # translation use it).
-            em.osc_address = em.ranges[0].osc_address
+        if sim_knobs and i < len(sim_knobs):
+            # Simulated-input knob: no OSC/MIDI range, just the function it
+            # types into Bitwig (shown as the pad description).
+            spec, desc = sim_knobs[i]
+            em.mode = "sim"
+            em.sim = spec
+            em.label = desc
+        else:
+            em.ranges = [EncoderRange(label=rl, osc_address=ra)
+                         for rl, ra in ranges[i]] if i < len(ranges) else []
+            if em.ranges:
+                # Keep the legacy single-address field in sync (fallback +
+                # MIDI translation use it).
+                em.osc_address = em.ranges[0].osc_address
         page.encoders[key_id] = em
     # Swipes cycle knob ranges; page navigation moved to the Deck keys.
     page.swipes["swipe_left"] = ButtonMap(mode="range_prev", label="Range ◀")

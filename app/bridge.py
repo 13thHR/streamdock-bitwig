@@ -66,7 +66,7 @@ _MENU_STEP = 21
 import mido
 
 from .config import BANK_MODES, PAGE_MODES, RANGE_MODES, AppConfig
-from .keystrokes import send_combo
+from .keystrokes import send_combo, send_sim
 from .moss_actions import read_action_names
 from .device import ControlEvent, _BaseDevice
 from .midi import MidiBridge
@@ -611,6 +611,11 @@ class Bridge:
         delta = em.step
         clockwise = ev.direction == "right"
         right = clockwise != em.invert
+        if em.mode == "sim":
+            # Simulated-input knob: the turn types a Bitwig shortcut instead
+            # of moving a value (clockwise = up / zoom-in; invert flips it).
+            send_sim(em.sim, right)
+            return
         if self._switch_param_of(em) is not None:
             # Switch-type param (2 states): absolute direction mapping -
             # clockwise sets On, counter-clockwise Off. Refinement levels
@@ -673,6 +678,8 @@ class Bridge:
         em = self.config.encoders.get(f"knob_{ev.knob}")
         if em is None:
             return
+        if em.mode == "sim":
+            return   # refinement levels are meaningless for sim knobs
         n = self._switch_param_of(em)
         if n is not None:
             # Switch-type param: press toggles On/Off (cycling refinement

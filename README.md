@@ -189,8 +189,8 @@ MIDI path.
 | **Track** | Arm, Solo, Mute, Track ◀/▶ + Mon / Add Instr / Add Effect |
 | **Device** | Device ◀/▶, Indicator, Page ◀/▶ + Devices Panel / Device Window / Device On/Off |
 | **Clips** | Launch, Stop Clip, Stop All, Slot ◀/▶ + Quantize / Rec Clip / Overdub Clip |
-| **Editing** | Auto Write, Auto Editor (types `a`), Note Editor, Undo / Redo, Quantize |
-| **Navigation** | Layout / Mixer / editor shortcuts |
+| **Editing** | Auto Write, Auto Editor (types `a`), Note Editor, Undo / Redo, Quantize; knobs = arranger zoom / scroll |
+| **Navigation** | Layout / Mixer / editor shortcuts; knobs = arranger zoom / scroll |
 | **Mixer** | Arm, Solo, Mute, Track ◀/▶ + Mon |
 | **Project** | Save, Project ◀/▶, Engine |
 | **Custom** | six Moss actions per subpage; Bank ▲/▼ cycles 1-6 / 7-12 / 13-18 / 19-20 |
@@ -278,6 +278,31 @@ Notes: combos are case-insensitive; modifiers may be written in any order
 (`shift+ctrl+a` = `ctrl+shift+a`); named keys include `f1`–`f24`, `space`,
 `enter`, `esc`, `tab`, arrows, `comma`, `period`, `plus`, …; with Bitwig
 focused, CAPS LOCK makes the keyboard transmit notes instead of commands.
+
+### Arranger zoom / scroll knobs (sim mode)
+
+On the **Editing** and **Navigation** pages the four rotary knobs are switched
+to **sim mode**: instead of sending OSC or MIDI, each one *simulates* a Bitwig
+keyboard / mouse shortcut (the same `SendInput` path as keys mode, with Bitwig
+auto-focused first). The pad above each knob shows its function and the
+shortcut it fires:
+
+| Knob | Simulates | Bitwig action |
+|------|-----------|---------------|
+| 1 | Ctrl + wheel | Zoom in/out on the timeline |
+| 2 | Shift + wheel | Scroll horizontally through the timeline |
+| 3 | Alt + ↑/↓ | Resize tracks in the arranger |
+| 4 | Ctrl + ↑/↓ | Navigate tracks vertically |
+
+A clockwise turn is "up" / zoom-in; set **Reverse direction** on the knob to
+flip it. These are Bitwig's own arranger shortcuts, so **no Moss action slot
+is used**. Any knob can be switched to `sim` mode in the mapping panel — enter
+the function as `<modifier>_<wheel|arrows>` (`ctrl_wheel`, `shift_wheel`,
+`alt_arrows`, `ctrl_arrows`) and the description to draw on the pad.
+
+> Knob *press* no longer cycles the coarse/medium/fine refinement in sim mode
+> (there is no value to refine); the strip swipe has no ranges to cycle here
+> either. Swipes are the next step for these pages.
 
 ## Configuration
 

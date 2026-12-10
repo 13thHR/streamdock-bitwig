@@ -76,6 +76,75 @@ def main() -> int:
     ok &= check("empty combo is a no-op",
                 typed == ["a", "ctrl+shift+n"])
 
+    # --- send_sim: spec parsing + dispatch (SendInput patched out) ---
+    import app.keystrokes as ks
+    ks._focus_bitwig = lambda label: True
+    wheels, keys = [], []
+    ks._send_wheel = (lambda mods, positive:
+                      wheels.append((tuple(mods), positive)))
+    ks._send_vk_sequence = lambda codes: keys.append(tuple(codes))
+    ok &= check("sim ctrl_wheel clockwise = wheel up",
+                ks.send_sim("ctrl_wheel", True) and wheels == [((0x11,), True)])
+    wheels.clear()
+    ks.send_sim("shift_wheel", False)
+    ok &= check("sim shift_wheel counter-clockwise = wheel down",
+                wheels == [((0x10,), False)])
+    keys.clear()
+    ks.send_sim("alt_arrows", True)
+    ok &= check("sim alt_arrows clockwise = Alt+Up", keys == [(0x12, 0x26)])
+    keys.clear()
+    ks.send_sim("ctrl_arrows", False)
+    ok &= check("sim ctrl_arrows counter-clockwise = Ctrl+Down",
+                keys == [(0x11, 0x28)])
+    ok &= check("sim bad/empty spec rejected",
+                ks.send_sim("banana", True) is False
+                and ks.send_sim("", True) is False)
+
+    # --- config: sim knobs on Editing + Navigation, translation-safe ---
+    cfg2 = default_config()
+    ed = cfg2.pages[4]
+    ok &= check("Editing knobs are sim with the arranger functions",
+                [ed.encoders[f"knob_{i}"].mode for i in (1, 2, 3, 4)]
+                == ["sim"] * 4
+                and [ed.encoders[f"knob_{i}"].sim for i in (1, 2, 3, 4)]
+                == ["ctrl_wheel", "shift_wheel", "alt_arrows", "ctrl_arrows"]
+                and [ed.encoders[f"knob_{i}"].label for i in (1, 2, 3, 4)]
+                == ["Zoom", "Scroll", "Resize Tracks", "Navigate Tracks"])
+    ok &= check("Navigation knobs are sim too",
+                cfg2.pages[5].encoders["knob_1"].mode == "sim"
+                and cfg2.pages[5].encoders["knob_1"].sim == "ctrl_wheel")
+    ok &= check("sim knobs survive OSC translation untouched",
+                all(cfg2.pages[4].encoders[f"knob_{i}"].mode == "sim"
+                    and not cfg2.pages[4].encoders[f"knob_{i}"].osc_address
+                    for i in (1, 2, 3, 4)))
+    ok &= check("Transport knob_1 stays osc with ranges",
+                cfg2.pages[0].encoders["knob_1"].mode == "osc"
+                and bool(cfg2.pages[0].encoders["knob_1"].ranges))
+
+    from app.config import EncoderMap
+    em2 = EncoderMap(mode="sim", sim="ctrl_wheel", label="Zoom")
+    back2 = Page.from_dict(Page(name="T",
+                                encoders={"knob_1": em2}).to_dict())
+    ok &= check("EncoderMap sim round-trip",
+                back2.encoders["knob_1"].mode == "sim"
+                and back2.encoders["knob_1"].sim == "ctrl_wheel"
+                and back2.encoders["knob_1"].label == "Zoom")
+
+    # --- bridge dispatch: sim knob rotation -> send_sim(spec, clockwise) ---
+    sim_calls = []
+    bridge_mod.send_sim = lambda spec, cw: bool(sim_calls.append((spec, cw)))
+    k1 = config.encoders["knob_1"]          # active page (Transport) knob_1
+    old_mode, old_sim = k1.mode, k1.sim
+    k1.mode, k1.sim = "sim", "ctrl_wheel"
+    device.simulate_knob_rotate(1, "right")
+    ok &= check("sim knob clockwise -> send_sim(spec, True)",
+                sim_calls == [("ctrl_wheel", True)])
+    sim_calls.clear()
+    device.simulate_knob_rotate(1, "left")
+    ok &= check("sim knob counter-clockwise -> send_sim(spec, False)",
+                sim_calls == [("ctrl_wheel", False)])
+    k1.mode, k1.sim = old_mode, old_sim
+
     print("ALL PASS" if ok else "FAILURES")
     return 0 if ok else 1
 

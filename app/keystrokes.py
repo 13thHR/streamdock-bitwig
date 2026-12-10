@@ -1,10 +1,11 @@
-"""Keyboard-shortcut simulation for ``keys``-mode buttons.
+"""Keyboard / mouse simulation for ``keys``-mode buttons and ``sim``-mode knobs.
 
-Types a combo (e.g. ``"a"``, ``"ctrl+shift+a"``) into the focused window via
-Windows' ``SendInput`` API — the same mechanism every macro tool uses, so no
-extra dependency is needed. Before each combo is typed the bridge brings the
-Bitwig Studio window to the front, so strokes never land in whatever app
-happens to have focus; if Bitwig isn't running the combo is dropped instead.
+Types a combo (e.g. ``"a"``, ``"ctrl+shift+a"``) or a wheel/arrow stroke into
+the focused window via Windows' ``SendInput`` API — the same mechanism every
+macro tool uses, so no extra dependency is needed. Before each stroke the
+bridge brings the Bitwig Studio window to the front, so input never lands in
+whatever app happens to have focus; if Bitwig isn't running the stroke is
+dropped instead.
 
 Bitwig side: assign the combo you want to type under Dashboard → Settings →
 Shortcuts (Bitwig 6 lets every program function be bound to a key combo).
@@ -12,6 +13,7 @@ Shortcuts (Bitwig 6 lets every program function be bound to a key combo).
 from __future__ import annotations
 
 import ctypes
+import re
 import sys
 from typing import Dict, List, Optional
 
@@ -47,6 +49,9 @@ _PUNCT: Dict[str, int] = {
     ",": 0xBC, ".": 0xBE, "-": 0xBD, "=": 0xBB, "[": 0xDB, "]": 0xDD,
     "\\": 0xDC, "/": 0xBF, ";": 0xBA, "'": 0xDE, "`": 0xC0,
 }
+
+# ``sim``-mode knob function spec: "<modifier>_<wheel|arrows>".
+_SIM_SPEC_RE = re.compile(r"^(ctrl|shift|alt)_(wheel|arrows)$")
 
 
 def parse_combo(text: str) -> Optional[List[int]]:
@@ -122,7 +127,10 @@ if IS_WINDOWS:
         _fields_ = [("type", ctypes.c_ulong), ("union", _INPUTUNION)]
 
     _INPUT_KEYBOARD = 1
+    _INPUT_MOUSE = 0
     _KEYEVENTF_KEYUP = 0x0002
+    _MOUSEEVENTF_WHEEL = 0x0800
+    _WHEEL_DELTA = 120
 
     def _send_vk_sequence(codes: List[int]) -> None:
         """Press modifiers, tap the key, release everything (key first)."""
@@ -134,6 +142,31 @@ if IS_WINDOWS:
             arr[i].union.ki.wVk = vk
             arr[i].union.ki.dwFlags = flags
         _user32.SendInput(len(events), arr, ctypes.sizeof(_INPUT))
+
+    def _send_wheel(mods: List[int], positive: bool) -> None:
+        """Hold ``mods``, send one wheel tick, release them. ``positive`` is
+        scroll-up (zoom in); negative is scroll-down."""
+        delta = _WHEEL_DELTA if positive else -_WHEEL_DELTA
+        n = len(mods) * 2 + 1
+        arr = (_INPUT * n)()
+        i = 0
+        for m in mods:                       # modifiers down
+            arr[i].type = _INPUT_KEYBOARD
+            arr[i].union.ki.wVk = m
+            arr[i].union.ki.dwFlags = 0
+            i += 1
+        arr[i].type = _INPUT_MOUSE           # the wheel tick itself
+        arr[i].union.mi.dx = 0
+        arr[i].union.mi.dy = 0
+        arr[i].union.mi.mouseData = delta & 0xFFFFFFFF
+        arr[i].union.mi.dwFlags = _MOUSEEVENTF_WHEEL
+        i += 1
+        for m in reversed(mods):             # modifiers up
+            arr[i].type = _INPUT_KEYBOARD
+            arr[i].union.ki.wVk = m
+            arr[i].union.ki.dwFlags = _KEYEVENTF_KEYUP
+            i += 1
+        _user32.SendInput(n, arr, ctypes.sizeof(_INPUT))
 
     def find_bitwig_window() -> Optional[int]:
         """HWND of the first visible window titled "Bitwig Studio...", or None."""
@@ -180,6 +213,23 @@ if IS_WINDOWS:
         return _user32.GetForegroundWindow() == hwnd
 
 
+def _focus_bitwig(label: str) -> bool:
+    """Bring Bitwig Studio to the front before simulating input. Logs and
+    returns False when it isn't running or can't be focused (the stroke is
+    then dropped rather than typed blind into another app)."""
+    if not IS_WINDOWS:
+        print(f"[keys] keyboard simulation needs Windows; {label} dropped")
+        return False
+    hwnd = find_bitwig_window()
+    if hwnd is None:
+        print(f"[keys] Bitwig window not found; {label} dropped")
+        return False
+    if not _bring_to_front(hwnd):
+        print(f"[keys] could not focus Bitwig; {label} dropped")
+        return False
+    return True
+
+
 def send_combo(text: str) -> bool:
     """Type ``text`` (e.g. ``"ctrl+shift+a"``) into the focused window.
 
@@ -190,16 +240,30 @@ def send_combo(text: str) -> bool:
     codes = parse_combo(text)
     if not codes:
         return False
-    if not IS_WINDOWS:
-        print(f"[keys] keyboard simulation needs Windows; "
-              f"combo {text!r} dropped")
-        return False
-    hwnd = find_bitwig_window()
-    if hwnd is None:
-        print(f"[keys] Bitwig window not found; combo {text!r} dropped")
-        return False
-    if not _bring_to_front(hwnd):
-        print(f"[keys] could not focus Bitwig; combo {text!r} dropped")
+    if not _focus_bitwig(f"combo {text!r}"):
         return False
     _send_vk_sequence(codes)
+    return True
+
+
+def send_sim(spec: str, clockwise: bool) -> bool:
+    """Simulate an arranger shortcut for a ``sim``-mode knob.
+
+    ``spec`` is ``"<modifier>_<wheel|arrows>"`` (e.g. ``"ctrl_wheel"`` for
+    zoom, ``"alt_arrows"`` for resize-tracks). A clockwise turn means
+    "up" / zoom-in; counter-clockwise the opposite. Bitwig is focused first;
+    the stroke is dropped when it isn't running. Returns True on delivery.
+    """
+    m = _SIM_SPEC_RE.match((spec or "").strip().lower())
+    if not m:
+        return False
+    mod_name, action = m.group(1), m.group(2)
+    if not _focus_bitwig(f"sim {spec!r}"):
+        return False
+    mod = _MODIFIERS[mod_name]
+    if action == "wheel":
+        _send_wheel([mod], positive=clockwise)
+    else:
+        arrow = _NAMED_KEYS["up" if clockwise else "down"]
+        _send_vk_sequence([mod, arrow])
     return True
