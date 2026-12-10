@@ -357,11 +357,13 @@ _CLIPS_LCD = [
     ("Quantize", 75, "", ""), ("Rec Clip", 76, "", ""), ("Overdub Clip", 77, "", ""),
     ("Deck ◀", None, "", ""), ("Deck ▶", None, "", ""),
 ]
+# No "Auto Editor" key: on Bitwig 6 the automation editor was folded into
+# the Detail Editor Panel, so Moss's toggle just shows/hides the same window
+# as "Note Editor" — a dead duplicate. (The Navigation page keeps its copy.)
 _EDITING_LCD = [
-    ("Auto Write", 59, "", ""), ("Auto Editor", 80, "", ""),
-    ("Note Editor", 81, "", ""), ("Undo", 40, "", ""),
-    ("Redo", 41, "", ""), ("Quantize", 75, "", ""),
-    ("", None, "", ""), ("", None, "", ""),
+    ("Auto Write", 59, "", ""), ("Note Editor", 81, "", ""),
+    ("Undo", 40, "", ""), ("Redo", 41, "", ""), ("", None, "", ""),
+    ("Quantize", 75, "", ""), ("", None, "", ""), ("", None, "", ""),
     ("Deck ◀", None, "", ""), ("Deck ▶", None, "", ""),
 ]
 _NAVIGATION_LCD = [

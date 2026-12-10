@@ -189,7 +189,7 @@ MIDI path.
 | **Track** | Arm, Solo, Mute, Track ◀/▶ + Mon / Add Instr / Add Effect |
 | **Device** | Device ◀/▶, Indicator, Page ◀/▶ + Devices Panel / Device Window / Device On/Off |
 | **Clips** | Launch, Stop Clip, Stop All, Slot ◀/▶ + Quantize / Rec Clip / Overdub Clip |
-| **Editing** | Auto Write, Auto Editor, Note Editor, Undo / Redo, Quantize |
+| **Editing** | Auto Write, Note Editor, Undo / Redo, Quantize |
 | **Navigation** | Layout / Mixer / editor shortcuts |
 | **Mixer** | Arm, Solo, Mute, Track ◀/▶ + Mon |
 | **Project** | Save, Project ◀/▶, Engine |
