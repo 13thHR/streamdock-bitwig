@@ -113,9 +113,44 @@ def _run_diag() -> int:
     return app.exec()
 
 
+_SINGLE_INSTANCE_MUTEX = "Local\\StreamDockBitwigBridgeSingleInstance"
+
+
+def _already_running() -> bool:
+    """True when another bridge instance holds the single-instance mutex.
+
+    A second instance fights the first over the deck (exclusive USB HID)
+    and the OSC feedback port, and every control event reaches Bitwig
+    twice - so only one may run. The PyInstaller onefile bootloader never
+    executes this code (only its child does), so one launch equals one
+    mutex holder.
+    """
+    import ctypes
+    kernel32 = ctypes.windll.kernel32
+    kernel32.CreateMutexW(None, False, _SINGLE_INSTANCE_MUTEX)
+    return kernel32.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+
+
+def _report_duplicate() -> None:
+    """Tell the user a second launch was refused, instead of running."""
+    try:
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        app = QApplication(sys.argv)
+        QMessageBox.critical(
+            None, "Bridge already running",
+            "StreamDock Bitwig Bridge is already running.\n\n"
+            "Close the other window first: two instances fight over the "
+            "deck and send every control twice.")
+    except Exception:
+        print("StreamDock Bitwig Bridge is already running.", flush=True)
+
+
 def main() -> int:
     if "--check" in sys.argv:
         return _run_check()
+    if _already_running():
+        _report_duplicate()
+        return 1
     if "--diag" in sys.argv:
         return _run_diag()
     force_mock = "--mock" in sys.argv
