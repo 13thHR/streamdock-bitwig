@@ -662,6 +662,38 @@ def main() -> int:
     ok &= check("volumeStr feedback is stored for the pads",
                 osc_bridge.state.strs.get("/track/3/volumeStr") == "-5.8 dB")
 
+    # --- Navigation knob banks: Layout Mix/Mixer -> mixer, Arrange -> arranger.
+    # Pressing only rewrites the knob fields + fires the key's OSC command
+    # (no knob rotation, so no simulated input is emitted). ---
+    nav_idx = next(i for i, p in enumerate(osc_config.pages)
+                   if p.name == "Navigation")
+    osc_config.set_active_page(nav_idx)
+    nav = osc_config.pages[nav_idx]
+    ok &= check("Navigation knobs start on the arranger (sim) bank",
+                nav.encoders["knob_1"].mode == "sim"
+                and nav.encoders["knob_1"].label == "Zoom")
+    recorder.sent.clear()
+    osc_device.simulate_button(5, True)      # Layout Mix
+    osc_device.simulate_button(5, False)
+    ok &= check("Layout Mix still fires /layout/mix",
+                ("/layout", "mix") in recorder.sent)
+    ok &= check("Layout Mix flips the knobs to the mixer (OSC) bank",
+                nav.encoders["knob_1"].mode == "osc"
+                and nav.encoders["knob_1"].osc_address
+                == "/track/selected/volume"
+                and nav.encoders["knob_1"].label == "Track Volume"
+                and nav.encoders["knob_4"].osc_address
+                == "/track/selected/send/2/volume")
+    recorder.sent.clear()
+    osc_device.simulate_button(6, True)      # Layout Arrange
+    osc_device.simulate_button(6, False)
+    ok &= check("Layout Arrange still fires /layout/arrange",
+                ("/layout", "arrange") in recorder.sent)
+    ok &= check("Layout Arrange flips the knobs back to arranger (sim)",
+                nav.encoders["knob_1"].mode == "sim"
+                and nav.encoders["knob_1"].sim == "ctrl_wheel"
+                and nav.encoders["knob_1"].label == "Zoom")
+
     print("ALL PASS" if ok else "SOME FAILURES")
     return 0 if ok else 1
 

@@ -86,6 +86,11 @@ class ButtonMap:
     keys: str = ""               # keyboard combo typed in mode "keys"
                                 # (e.g. "a", "ctrl+shift+a"); Bitwig is
                                 # auto-focused first — see app/keystrokes.py
+    knob_bank: int = -1          # >= 0: pressing this key ALSO selects that
+                                # knob bank for the active page (see
+                                # _PAGE_KNOB_BANKS + Bridge._select_knob_bank);
+                                # -1 = no bank switch. The key's own command
+                                # (OSC / note / …) still fires.
 
 
 @dataclass
@@ -540,6 +545,26 @@ _ARRANGER_SIM = [
 ]
 _PAGE_SIM_KNOBS = {"Editing": _ARRANGER_SIM, "Navigation": _ARRANGER_SIM}
 
+# Knob banks: a page whose knobs flip between two complete sets. The
+# Navigation page's four knobs switch between an "arranger" bank (simulated
+# Bitwig zoom/scroll shortcuts) and a "mixer" bank (OSC channel-strip
+# controls). Layout Mix / Mixer select the mixer bank; Layout Arrange
+# selects the arranger bank — via ButtonMap.knob_bank + Bridge._select_knob_bank.
+# Each bank is a list of 4 knob specs: (label, mode, sim_or_osc_address).
+_NAV_KNOB_BANKS = [
+    # Bank 0 — Arranger: simulated Bitwig shortcuts (no Moss slot used).
+    [("Zoom", "sim", "ctrl_wheel"),
+     ("Scroll", "sim", "shift_wheel"),
+     ("Resize Tracks", "sim", "alt_arrows"),
+     ("Navigate Tracks", "sim", "ctrl_arrows")],
+    # Bank 1 — Mixer: OSC volume / pan / send controls.
+    [("Track Volume", "osc", "/track/selected/volume"),
+     ("Track Pan", "osc", "/track/selected/pan"),
+     ("Send 1", "osc", "/track/selected/send/1/volume"),
+     ("Send 2", "osc", "/track/selected/send/2/volume")],
+]
+_PAGE_KNOB_BANKS = {"Navigation": _NAV_KNOB_BANKS}
+
 _PAGE_KNOB_RANGES = {
     "Transport": _MIX_KNOBS,
     "Track": _MIX_KNOBS,
@@ -709,7 +734,7 @@ def _make_page(name: str, lcd: list, keys_overrides=None) -> Page:
 
 def default_pages() -> List[Page]:
     """Starter pages: the pro workflow set (Transport → Custom)."""
-    return [
+    pages = [
         _make_page("Transport", _TRANSPORT_LCD),
         _make_page("Track", _TRACK_LCD),
         _make_page("Device", _DEVICE_LCD),
@@ -724,6 +749,17 @@ def default_pages() -> List[Page]:
         _make_page("Project", _PROJECT_LCD),
         _make_page("Custom", _CUSTOM_LCD),
     ]
+    # Navigation: wire the knob-bank selector keys. Layout Mix / Mixer flip
+    # the four knobs to the mixer (OSC volume) bank; Layout Arrange flips
+    # them back to the arranger (zoom/scroll) bank. Each key still fires its
+    # own layout command — see _PAGE_KNOB_BANKS.
+    nav = next(p for p in pages if p.name == "Navigation")
+    for _label, _bank in (("Layout Mix", 1), ("Layout Arrange", 0),
+                          ("Mixer", 1)):
+        for bm in nav.buttons.values():
+            if bm.label == _label:
+                bm.knob_bank = _bank
+    return pages
 
 
 def default_config() -> AppConfig:

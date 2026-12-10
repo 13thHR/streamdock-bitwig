@@ -65,7 +65,8 @@ _MENU_STEP = 21
 
 import mido
 
-from .config import BANK_MODES, PAGE_MODES, RANGE_MODES, AppConfig
+from .config import (BANK_MODES, ENCODER_IDS, PAGE_MODES, RANGE_MODES,
+                     AppConfig, _PAGE_KNOB_BANKS)
 from .keystrokes import send_combo, send_sim
 from .moss_actions import read_action_names
 from .device import ControlEvent, _BaseDevice
@@ -528,6 +529,10 @@ class Bridge:
         bm = self.config.buttons.get(f"key_{ev.key}")
         if bm is None or bm.mode == "none":
             return
+        if ev.state == 1 and bm.knob_bank >= 0:
+            # The key also flips the active page's knob bank; its own command
+            # (OSC / note / …) below still fires.
+            self._select_knob_bank(bm.knob_bank)
         if bm.mode in BANK_MODES:
             # Deck-side subpage cycling (Custom page): no OSC / MIDI message,
             # so it works in Moss-only and MIDI mode alike.
@@ -827,6 +832,37 @@ class Bridge:
                     em.value = max(0, min(127, known))
             return
         # Every candidate is dead: stay where we are.
+
+    def _select_knob_bank(self, index: int) -> None:
+        """Flip the active page's knobs to knob bank ``index`` (see
+        ``config._PAGE_KNOB_BANKS``). Rewrites each encoder's live fields from
+        the bank spec — ``(label, mode, sim_or_osc_address)`` — so rotation
+        and the pad read-out follow the new set; the pads re-render on notify.
+        No-op when the page defines no banks or ``index`` is out of range.
+        """
+        page = self.config.page
+        banks = _PAGE_KNOB_BANKS.get(page.name)
+        if not banks or not 0 <= index < len(banks):
+            return
+        spec = banks[index]
+        for i, key_id in enumerate(ENCODER_IDS):
+            if i >= len(spec):
+                break
+            label, mode, addr = spec[i]
+            em = page.encoders.get(key_id)
+            if em is None:
+                continue
+            em.label = label
+            em.mode = mode
+            em.range_index = 0
+            em.ranges = []            # banks drive a single control each
+            if mode == "sim":
+                em.sim = addr
+                em.osc_address = ""
+            else:
+                em.sim = ""
+                em.osc_address = addr
+        self._notify()
 
     # ---- feedback <- Bitwig -------------------------------------------
     def _handle_feedback(self, msg: mido.Message) -> None:

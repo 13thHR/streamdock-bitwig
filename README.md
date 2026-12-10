@@ -304,6 +304,22 @@ the function as `<modifier>_<wheel|arrows>` (`ctrl_wheel`, `shift_wheel`,
 > (there is no value to refine); the strip swipe has no ranges to cycle here
 > either. Swipes are the next step for these pages.
 
+#### Navigation: zoom/scroll ↔ volume knob banks
+
+The **Navigation** page's four knobs carry two selectable **banks**, so the
+same dials serve arranger *and* mixer work:
+
+| Press | Bank loaded | The knobs then do |
+|-------|-------------|-------------------|
+| **Layout Mix** or **Mixer** | Mixer | Track Volume / Track Pan / Send 1 / Send 2 (OSC) |
+| **Layout Arrange** | Arranger | Zoom / Scroll / Resize Tracks / Navigate Tracks (sim) |
+
+The pads always show the active bank's labels. Each trigger key **also keeps
+its normal command** — Layout Mix still opens the mix view, Mixer still opens
+the mixer panel, Layout Arrange still switches to the arrange view — so one
+press both changes the view *and* swaps the knob set. No Moss action slot is
+used. The banks live in `config.py` (`_PAGE_KNOB_BANKS`).
+
 ## Configuration
 
 Mappings, labels, colours, pages and port choices live in `config/config.json`

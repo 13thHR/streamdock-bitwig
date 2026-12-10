@@ -234,6 +234,24 @@ def main() -> int:
                 config.swipes["swipe_left"].mode == "range_prev"
                 and config.swipes["swipe_right"].mode == "range_next")
 
+    # --- Navigation knob banks: Layout Mix/Mixer -> mixer, Arrange -> arranger ---
+    from app.config import ButtonMap, Page, _PAGE_KNOB_BANKS
+    nav = config.pages[5]
+    ok &= check("Navigation defines two knob banks",
+                len(_PAGE_KNOB_BANKS.get("Navigation", [])) == 2)
+    ok &= check("Layout Mix / Mixer pick the mixer bank, Arrange the arranger",
+                nav.buttons["key_5"].knob_bank == 1
+                and nav.buttons["key_8"].knob_bank == 1
+                and nav.buttons["key_6"].knob_bank == 0)
+    ok &= check("keys on other pages carry no knob_bank",
+                all(bm.knob_bank == -1
+                    for pg in config.pages for bm in pg.buttons.values()
+                    if pg.name != "Navigation"))
+    ok &= check("knob_bank survives a ButtonMap round-trip",
+                Page.from_dict(Page(name="T", buttons={"key_1": ButtonMap(
+                    mode="osc", knob_bank=1)}).to_dict()
+                ).buttons["key_1"].knob_bank == 1)
+
     # --- toggle round-trip is lossless ---
     ok &= check("toggle is a no-op when unchanged",
                 apply_moss_only(config, True) is False)
