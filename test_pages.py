@@ -199,6 +199,17 @@ def main() -> int:
                 == "/layout/mix")
     ok &= check("Auto Write maps to /autowrite",
                 config.pages[4].buttons["key_5"].osc_address == "/autowrite")
+    # Editing "Auto Editor" is a keyboard-shortcut key (types "a"), NOT an
+    # OSC toggle: Bitwig 6 folded the automation editor into the Detail
+    # Editor Panel, so the Moss toggle duplicated Note Editor. keys mode must
+    # survive the OSC translation untouched (no address, combo preserved).
+    ae = config.pages[4].buttons["key_6"]
+    ok &= check("Editing Auto Editor types keyboard 'a' (keys mode, tile 36)",
+                 ae.label == "Auto Editor" and ae.mode == "keys"
+                 and ae.keys == "a" and ae.tile == 36 and not ae.osc_address)
+    ok &= check("Auto Editor stays keys mode in the MIDI snapshot too",
+                 config._midi_pages[4].buttons["key_6"].mode == "keys"
+                 and config._midi_pages[4].buttons["key_6"].keys == "a")
     ok &= check("icon tiles attach to matching labels",
                 config.pages[0].buttons["key_13"].tile == 23
                 and config.pages[0].buttons["key_14"].tile == 24

@@ -361,13 +361,15 @@ _CLIPS_LCD = [
     ("Quantize", 75, "", ""), ("Rec Clip", 76, "", ""), ("Overdub Clip", 77, "", ""),
     ("Deck ◀", None, "", ""), ("Deck ▶", None, "", ""),
 ]
-# No "Auto Editor" key: on Bitwig 6 the automation editor was folded into
-# the Detail Editor Panel, so Moss's toggle just shows/hides the same window
-# as "Note Editor" — a dead duplicate. (The Navigation page keeps its copy.)
+# "Auto Editor" is back, but as a keyboard-shortcut key (mode "keys", combo
+# "a" — wired via keys_overrides in default_pages): on Bitwig 6 the automation
+# editor lives inside the Detail Editor Panel, and a key combo reaches it
+# without consuming a Moss action slot.
 _EDITING_LCD = [
-    ("Auto Write", 59, "", ""), ("Note Editor", 81, "", ""),
-    ("Undo", 40, "", ""), ("Redo", 41, "", ""), ("", None, "", ""),
-    ("Quantize", 75, "", ""), ("", None, "", ""), ("", None, "", ""),
+    ("Auto Write", 59, "", ""), ("Auto Editor", 80, "", ""),
+    ("Note Editor", 81, "", ""), ("Undo", 40, "", ""),
+    ("Redo", 41, "", ""), ("Quantize", 75, "", ""),
+    ("", None, "", ""), ("", None, "", ""),
     ("Deck ◀", None, "", ""), ("Deck ▶", None, "", ""),
 ]
 _NAVIGATION_LCD = [
@@ -587,7 +589,7 @@ def _translate_page_to_osc(page: Page) -> None:
     for bm in page.buttons.values():
         # Deck navigation + bank keys keep their deck-side mode (they never
         # speak OSC).
-        if (bm.mode == "none" or bm.mode in PAGE_MODES
+        if (bm.mode == "none" or bm.mode == "keys" or bm.mode in PAGE_MODES
                 or bm.mode in BANK_MODES or not bm.label):
             continue
         bm.mode = "osc"
@@ -627,7 +629,7 @@ def ensure_moss_translation(cfg: "AppConfig") -> None:
         _translate_page_to_osc(page)
 
 
-def _make_page(name: str, lcd: list) -> Page:
+def _make_page(name: str, lcd: list, keys_overrides=None) -> Page:
     """Build one starter page from an LCD spec list.
 
     The four touch pads carry no command: they are the knob read-outs
@@ -639,7 +641,13 @@ def _make_page(name: str, lcd: list) -> Page:
     for key_id, (label, note, role, icon) in zip(LCD_KEY_IDS, lcd):
         bm = ButtonMap(label=label, role=role, icon=icon, color=KEY_BG)
         bm.tile = _KEY_TILES.get(label.strip().lower(), 0)
-        if label.strip() == "Deck ◀":
+        combo = (keys_overrides or {}).get(label.strip().lower())
+        if combo:
+            # Keyboard-shortcut key: types the combo into Bitwig instead of
+            # sending MIDI / OSC (see app/keystrokes.py).
+            bm.mode = "keys"
+            bm.keys = combo
+        elif label.strip() == "Deck ◀":
             # Deck navigation keys switch pages (the strip swipe moved to
             # knob-range cycling, so page navigation lives here now).
             bm.mode = "page_prev"
@@ -678,7 +686,11 @@ def default_pages() -> List[Page]:
         _make_page("Track", _TRACK_LCD),
         _make_page("Device", _DEVICE_LCD),
         _make_page("Clips", _CLIPS_LCD),
-        _make_page("Editing", _EDITING_LCD),
+        # Editing: "Auto Editor" types keyboard "a" — on Bitwig 6 the
+        # automation editor lives inside the Detail Editor Panel, and a key
+        # combo reaches it without consuming a Moss action slot.
+        _make_page("Editing", _EDITING_LCD,
+                   keys_overrides={"auto editor": "a"}),
         _make_page("Navigation", _NAVIGATION_LCD),
         _make_page("Mixer", _MIXER_LCD),
         _make_page("Project", _PROJECT_LCD),
