@@ -187,12 +187,12 @@ def main() -> int:
                 recorder.sent[-1][0] == knob.ranges[1].osc_address
                 and knob.range_index == 1)
 
-    # --- send knobs: wake stuck sends, write live ones directly ---
-    # A send sitting at volume 0 ignores bare OSC writes until its
-    # activation is nudged: the valueless /activated toggle flips it and
-    # the volume write that follows auto-activates + applies (verified
-    # live, back-to-back). A send with a real level takes the bare write;
-    # unknown state falls back to the bare write as well.
+    # --- send knobs: enable disabled sends, write live ones directly ---
+    # A disabled send ignores bare volume writes: enable it explicitly
+    # (value 1) first. The valueless /activated message is a TOGGLE, so
+    # gating on vol == 0 (a send's normal fresh state) would flip
+    # already-enabled sends off and blink them instead of moving the
+    # level. Enabled or unknown state takes the bare write.
     send_knob = osc_config.encoders["knob_3"]   # page 0 range 0 = Send 1
     send_knob.range_index = 0
     send_knob.value = 64
@@ -212,10 +212,20 @@ def main() -> int:
     recorder.sent.clear()
     osc_bridge._on_knob_rotate(
         ControlEvent("knob_rotate", knob=3, direction="right"))
-    ok &= check("stuck send (vol 0): toggle first, then volume",
+    ok &= check("enabled send at vol 0: bare volume write, no toggle",
+                len(recorder.sent) == 1
+                and recorder.sent[0][0] == "/track/3/send/1/volume")
+    # Disabled send: explicit enable (value 1) before the volume write -
+    # a valueless toggle would flip an already-enabled send off.
+    osc_bridge._handle_osc_message("/track/3/send/1/activated", [0])
+    recorder.sent.clear()
+    osc_bridge._on_knob_rotate(
+        ControlEvent("knob_rotate", knob=3, direction="right"))
+    ok &= check("disabled send: enable first, then volume",
                 len(recorder.sent) == 2
-                and recorder.sent[0] == ("/track/3/send/1/activated", None)
+                and recorder.sent[0] == ("/track/3/send/1/activated", 1)
                 and recorder.sent[1][0] == "/track/3/send/1/volume")
+    osc_bridge._handle_osc_message("/track/3/send/1/activated", [1])
     osc_bridge._handle_osc_message("/track/3/send/1/volume", [4])
     recorder.sent.clear()
     osc_bridge._on_knob_rotate(

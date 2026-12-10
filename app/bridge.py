@@ -649,20 +649,23 @@ class Bridge:
                 top = max(1, self.config.osc_max_value - 1)
                 scaled = round(em.value / 127 * top)
                 resolved = self._resolve_track_address(address)
-                # A send stuck at volume 0 ignores bare OSC writes until its
-                # activation is nudged: the valueless /activated toggle flips
-                # it, and the volume write that follows counts as Bitwig's
-                # "first adjustment" — it auto-activates, applies, and echoes
-                # back (verified live; the pair works back-to-back). Sends
-                # with a real level take the bare write; unknown state falls
-                # back to it too (worst case the write is ignored, as today).
+                # A disabled send ignores bare volume writes; enable it
+                # explicitly first (see the wake block below).
                 wake = _OSC_SEND_VOL_RE.match(resolved)
                 if wake is not None:
                     key = (int(wake.group(1)), int(wake.group(2)))
                     st = self.state.sends.get(key)
-                    if st is not None and st.get("vol", 0) == 0:
+                    if st is not None and st.get("act", 1) == 0:
+                        # Disabled send: enable it explicitly (value 1) so
+                        # the volume write that follows applies. The
+                        # valueless /activated message is a TOGGLE — gating
+                        # on vol == 0 used it and flipped already-enabled
+                        # sends OFF (volume 0 is a send's normal fresh
+                        # state), so every rotation blinked the send in
+                        # Bitwig instead of moving its level. Enabled or
+                        # unknown state takes the bare write.
                         self.send_osc(
-                            f"/track/{key[0]}/send/{key[1]}/activated")
+                            f"/track/{key[0]}/send/{key[1]}/activated", 1)
                 pm = _DEVICE_PARAM_RE.match(resolved)
                 if pm is not None and pm.group(2) == "value":
                     # Remember the written value so Moss's delayed echo of
