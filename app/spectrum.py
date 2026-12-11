@@ -42,6 +42,7 @@ TICK_INTERVAL = 0.09       # analysis ticks per second (~11 fps)
 CHUNK = 1024               # capture chunk in frames
 STALL_SEC = 1.0            # no frames for this long -> treat as silence
 DEVICE_CHECK_SEC = 2.0     # default-device change polling on the IO thread
+EXTERNAL_FRESH_SEC = 2.0   # a plugin feed older than this is stale
 
 # Level mapping: band RMS in dB -> 0..1.
 FLOOR_DB = -58.0           # silence maps to 0
@@ -92,6 +93,14 @@ class SpectrumEngine:
         # for when Bitwig renders outside the Windows audio engine (ASIO)
         # and its audio only appears on an interface input.
         self._device_pin = device_pin.strip()
+        # External feed: the Spectrum Tap CLAP plugin inside Bitwig
+        # measures the master output and pushes 16 levels over UDP.
+        # While its messages arrive regularly they ARE the source (Bitwig
+        # renders via ASIO, which a loopback capture can never see);
+        # once they stop, the engine falls back to its own capture.
+        self._external_levels: Optional[List[float]] = None
+        self._external_ts = 0.0
+        self._external_logged = False
         self._np = None
         self._chunks: deque = deque()
         self._chunk_lock = threading.Lock()
@@ -149,6 +158,38 @@ class SpectrumEngine:
         """Peak-hold ticks per band (a snapshot copy)."""
         with self._lock:
             return list(self._peaks)
+
+    # ---- external feed (Spectrum Tap plugin) ------------------------------
+    def feed_external(self, levels: List[float]) -> None:
+        """Take band levels from an external source. The plugin already
+        applies the same mapping/smoothing, so the values pass straight
+        through (the peak-hold still applies here)."""
+        if len(levels) != BAND_COUNT:
+            return
+        try:
+            clean = [max(0.0, min(1.0, float(v))) for v in levels]
+        except (TypeError, ValueError):
+            return
+        with self._lock:
+            self._external_levels = clean
+            self._external_ts = time.monotonic()
+
+    def _external_fresh(self) -> bool:
+        return (time.monotonic() - self._external_ts) <= EXTERNAL_FRESH_SEC
+
+    def _apply_external(self) -> None:
+        with self._lock:
+            ext = self._external_levels
+            if ext is None:
+                return
+            self._levels = list(ext)
+            pk = self._peaks
+            self._peaks = [max(l, p - PEAK_FALL)
+                           for l, p in zip(self._levels, pk)]
+        if not self._external_logged:
+            self._external_logged = True
+            print("[spectrum] external feed active (Spectrum Tap plugin)",
+                  flush=True)
 
     # ---- IO thread: (re)open the loopback stream ---------------------------
     def _run(self) -> None:
@@ -302,6 +343,14 @@ class SpectrumEngine:
         while not self._stop_event.is_set():
             if self._stop_event.wait(TICK_INTERVAL):
                 break
+            if self._external_fresh():
+                # The plugin's feed is the source while it flows.
+                self._apply_external()
+                continue
+            if self._external_logged:
+                self._external_logged = False
+                print("[spectrum] external feed stale - back to loopback "
+                      "capture", flush=True)
             stale = (time.monotonic() - self._last_frame) > STALL_SEC
             with self._chunk_lock:
                 if stale or not self._chunks:

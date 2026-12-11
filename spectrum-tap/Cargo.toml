@@ -1,0 +1,13 @@
+[package]
+name = "spectrum-tap"
+version = "1.0.0"
+edition = "2021"
+description = "CLAP plugin metering Bitwig's master output for the StreamDock N4 LED spectrum"
+
+[lib]
+name = "spectrum_tap"
+crate-type = ["cdylib"]
+
+[dependencies]
+clap-sys = "0.6.0"
+rustfft = "6.4.1"

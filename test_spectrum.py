@@ -196,6 +196,24 @@ def main() -> int:
     except Exception as exc:
         ok &= check(f"pinned source resolution ({exc!r})", False)
 
+    # External feed (Spectrum Tap plugin): fresh messages are the source
+    # of truth; once stale the engine falls back to loopback capture.
+    eng_ext = _engine()
+    eng_ext.feed_external([0.25] * BAND_COUNT)
+    ok &= check("external feed accepted", eng_ext._external_fresh())
+    eng_ext._apply_external()
+    ok &= check("external levels drive the meters",
+                all(abs(v - 0.25) < 1e-6 for v in eng_ext.levels))
+    ok &= check("peak-hold tracks the external feed",
+                eng_ext.peaks[0] >= 0.25)
+    eng_ext.feed_external([0.1] * (BAND_COUNT - 1))   # wrong length
+    eng_ext._apply_external()
+    ok &= check("wrong-length external feed ignored",
+                all(abs(v - 0.25) < 1e-6 for v in eng_ext.levels))
+    eng_ext._external_ts = time.monotonic() - 5.0
+    ok &= check("stale external feed falls back to capture",
+                not eng_ext._external_fresh())
+
     # Live path: must never raise, on any machine (fails safe without a
     # loopback device; silent while the endpoint renders nothing).
     eng3 = SpectrumEngine()

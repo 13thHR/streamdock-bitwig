@@ -176,7 +176,8 @@ or, on the arranger knobs, simulates a Bitwig keyboard / mouse shortcut.
 
 The pads the sends freed on the mixer-family pages (Transport / Track /
 Mixer / Project: knobs 3–4, Clips: knobs 2–3) draw a 16-band LED spectrum
-meter fed from the main output — eye candy, the knobs there are inert.
+meter fed from Bitwig's master output (see *Spectrum Tap* below) — eye
+candy, the knobs there are inert.
 
 **Switching pages**
 
@@ -297,6 +298,29 @@ its normal command** — Layout Mix still opens the mix view, Mixer still opens
 the mixer panel, Layout Arrange still switches to the arrange view — so one
 press both changes the view *and* swaps the knob set. No Moss action slot is
 used. The banks live in `config.py` (`_PAGE_KNOB_BANKS`).
+
+### Spectrum metering — the Spectrum Tap plugin
+
+The LED spectrum zone is fed from **inside Bitwig**: drop the *Spectrum
+Tap* CLAP plugin (source in `spectrum-tap/`) on the **master track**. It
+passes the audio through untouched, measures the same 16 log bands
+(30 Hz–16 kHz, identical mapping/smoothing to the bridge's fallback),
+and pushes the levels over UDP to the bridge (`/spectrum/levels`,
+127.0.0.1:9000 — the default OSC listen port). No Moss action slot is
+used; the address is private to this bridge.
+
+Why a plugin: Bitwig renders through its audio device (typically ASIO),
+which bypasses the Windows audio engine — a WASAPI loopback capture
+outside Bitwig can never see it. The tap lives where the audio lives, so
+the meters follow whatever device Bitwig uses.
+
+Install (one time): double-click `spectrum-tap\install-plugin.bat`
+(copies `SpectrumTap.clap` to Bitwig's CLAP folder
+`C:\Program Files\Common Files\CLAP`; or add the folder to Bitwig's
+plugin search paths instead), rescan plugins in Bitwig, insert *Spectrum
+Tap* on the master track. Without the plugin the zone falls back to a
+WASAPI loopback of the default output device — engine-routed audio only
+(browsers, system sounds), never ASIO.
 
 ## Configuration
 

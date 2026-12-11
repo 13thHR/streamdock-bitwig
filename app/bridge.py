@@ -183,6 +183,9 @@ class Bridge:
         # Sends whose activation we have just toggled on: the volume write
         # waits a beat behind the enable (see _on_knob_rotate).
         self._send_wake_pending: set = set()
+        # Optional SpectrumEngine: the Spectrum Tap plugin's /spectrum/levels
+        # feed is routed straight into it (see _handle_osc_message).
+        self.spectrum = None
 
     def attach(self) -> None:
         if self._attached:
@@ -317,6 +320,13 @@ class Bridge:
                 self.on_osc_in(address, list(args))
             except Exception:
                 pass
+        # Spectrum Tap plugin (inside Bitwig's master): 16 band levels
+        # 0..1 for the LED meters. No redraw here — the spectrum timer
+        # pushes the pads on its own cadence.
+        if address == "/spectrum/levels":
+            if self.spectrum is not None:
+                self.spectrum.feed_external(list(args))
+            return
         # Formatted feedback ("volumeStr" etc.) feeds the pad read-outs;
         # stored under the received address, looked up with the
         # selected-mirror / numbered-track variants by the display layer.

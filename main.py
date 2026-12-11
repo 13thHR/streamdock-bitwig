@@ -178,6 +178,7 @@ def main() -> int:
     spectrum = SpectrumEngine(
         device_pin=getattr(config, "spectrum_device", ""))
     spectrum.start()
+    bridge.spectrum = spectrum
     display = DisplayController(device, config, spectrum=spectrum)
 
     app = QApplication(sys.argv)

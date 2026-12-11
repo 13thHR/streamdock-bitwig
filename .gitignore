@@ -14,3 +14,5 @@ bridge_check.log
 
 # vendored third-party SDK (fetched by run.bat, not committed)
 vendor/
+spectrum-tap/target/
+*.clap

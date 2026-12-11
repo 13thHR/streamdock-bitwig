@@ -788,6 +788,28 @@ def main() -> int:
     ok &= check("volumeStr feedback is stored for the pads",
                 osc_bridge.state.strs.get("/track/3/volumeStr") == "-5.8 dB")
 
+    # --- Spectrum Tap plugin feed: wire format + routing ---
+    from app.osc import decode_message, encode_message
+    wire = encode_message("/spectrum/levels", [0.5] * 16)
+    addr, args = decode_message(wire)
+    ok &= check("plugin OSC wire format decodes",
+                addr == "/spectrum/levels" and len(args) == 16
+                and abs(args[0] - 0.5) < 1e-6)
+
+    class _FakeSpec:
+        def __init__(self):
+            self.fed = []
+
+        def feed_external(self, levels):
+            self.fed.append(list(levels))
+
+    fake_spec = _FakeSpec()
+    osc_bridge.spectrum = fake_spec
+    osc_bridge._handle_osc_message("/spectrum/levels", [0.5] * 16)
+    ok &= check("plugin feed routes into the spectrum engine",
+                fake_spec.fed == [[0.5] * 16])
+    osc_bridge.spectrum = None
+
     # --- Navigation knob banks: Layout Mix/Mixer -> mixer, Arrange -> arranger.
     # Pressing only rewrites the knob fields + fires the key's OSC command
     # (no knob rotation, so no simulated input is emitted). ---
