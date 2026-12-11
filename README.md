@@ -357,9 +357,12 @@ The **Track ◀ / Track ▶** keys are bank keys on this page: blocks of
 live track ranges — the current block on the left ("1-8"), the next
 block on the right ("9-16") — kept current from Moss's
 `/track/{i}/position` pushes, so they follow bank scrolls made anywhere
-in Bitwig. A partial last bank reads its real end ("17-23"). Strip
-swiping is off on this page (press toggles the pair; the bank keys move
-the track window).
+in Bitwig. A partial last bank reads its real end ("17-23"). Each bank
+press also fires `/refresh`, so Moss re-flushes the new bank's names,
+colours, volumes and positions immediately — the strips and needle
+parks land at once instead of waiting for Moss's next spontaneous
+push. Strip swiping is off on this page (press toggles the pair; the
+bank keys move the track window).
 
 The VU bars are **Moss-native**: the bridge enables Moss's per-track VU
 notifications (`/track/vu 1`) at startup and on page entry, and Moss

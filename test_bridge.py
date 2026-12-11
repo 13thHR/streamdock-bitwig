@@ -867,14 +867,17 @@ def main() -> int:
     ok &= check("selected-mirror VU lands on the tracked track",
                 abs(osc_bridge.state.track_vu.get(4, 0.0) - 64 / 127) < 1e-9)
     osc_bridge.state.track_index = saved_ti
-    # Bank keys: press fires Moss's bank-page scroll; the position
+    # Bank keys: press fires Moss's bank-page scroll followed by a
+    # /refresh (the new bank's state lands immediately); the position
     # pushes keep the range labels live.
     recorder.sent.clear()
     osc_device.simulate_button(8, True)
     osc_device.simulate_button(9, True)
     ok &= check("bank keys page the track bank by 8",
-                recorder.sent[-2] == ("/track/bank/page/-", None)
-                and recorder.sent[-1] == ("/track/bank/page/+", None))
+                recorder.sent[-4:] == [("/track/bank/page/-", None),
+                                       ("/refresh", None),
+                                       ("/track/bank/page/+", None),
+                                       ("/refresh", None)])
     for n, p in enumerate(range(0, 8), start=1):
         osc_bridge._handle_osc_message(f"/track/{n}/position", [p])
     ok &= check("bank labels read the first block",

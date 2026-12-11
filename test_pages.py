@@ -238,6 +238,9 @@ def main() -> int:
                          "/track/bank/page/-", "1-8"),
                         (strips.buttons["key_9"], "bank_next",
                          "/track/bank/page/+", "9-16")))
+                and all(bm.osc_followup == ("/refresh",)
+                        for bm in (strips.buttons["key_8"],
+                                   strips.buttons["key_9"]))
                 and strips.swipes["swipe_left"].mode == "none"
                 and strips.swipes["swipe_right"].mode == "none")
     ok &= check("Strips channel-strip keys target the master",
@@ -281,6 +284,8 @@ def main() -> int:
                 and us.buttons["key_8"].label == "1-8"
                 and us.buttons["key_9"].role == "bank_next"
                 and us.buttons["key_9"].osc_address == "/track/bank/page/+"
+                and us.buttons["key_8"].osc_followup == ("/refresh",)
+                and us.buttons["key_9"].osc_followup == ("/refresh",)
                 and us.swipes["swipe_left"].mode == "none"
                 and us.swipes["swipe_right"].mode == "none")
     ok &= check("migration retargets the Strips keys to the master",
@@ -293,6 +298,17 @@ def main() -> int:
                 next(p for p in twice_s.pages
                      if p.name == "Strips").buttons["key_8"].role
                 == "bank_prev")
+    # A config saved between the bank-key build and the /refresh change
+    # carries bank keys without the follow-up; loading fills it in.
+    bank_shape = upgraded.to_dict()
+    bs = next(p for p in bank_shape["pages"] if p["name"] == "Strips")
+    for key_id in ("key_8", "key_9"):
+        bs["buttons"][key_id]["osc_followup"] = []
+    refilled = AppConfig.from_dict(bank_shape)
+    rs = next(p for p in refilled.pages if p.name == "Strips")
+    ok &= check("saved bank keys gain the /refresh follow-up on load",
+                rs.buttons["key_8"].osc_followup == ("/refresh",)
+                and rs.buttons["key_9"].osc_followup == ("/refresh",))
 
     # --- pages are independent ---
     config.buttons["key_5"].label = "ChangedOnPage1"

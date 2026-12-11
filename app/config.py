@@ -533,7 +533,14 @@ def page_enter_osc(page_name: str) -> str:
 # clip-stop commands are clip-scoped in Moss (/clip/stopall stops the clips
 # but leaves the arranger transport running), so "Stop All" chains /stop to
 # bring everything to rest in one press.
-_OSC_FOLLOWUPS = {"/clip/stopall": ("/stop",)}
+_OSC_FOLLOWUPS = {"/clip/stopall": ("/stop",),
+                  # Bank keys: after paging, /refresh makes Moss
+                  # re-flush the new bank's state (names, colours,
+                  # volumes, positions) immediately, so the strips and
+                  # needle parks land without waiting for a spontaneous
+                  # push.
+                  "/track/bank/page/-": ("/refresh",),
+                  "/track/bank/page/+": ("/refresh",)}
 
 
 # Neon icon-set tiles (assets/iconset.jpg, 6x6 grid, row-major 1-36) for the
@@ -835,9 +842,11 @@ def _make_page(name: str, lcd: list, keys_overrides=None,
         if bm.role == "bank_prev":
             bm.mode = "osc"
             bm.osc_address = "/track/bank/page/-"
+            bm.osc_followup = ("/refresh",)
         elif bm.role == "bank_next":
             bm.mode = "osc"
             bm.osc_address = "/track/bank/page/+"
+            bm.osc_followup = ("/refresh",)
         elif track_strip_keys:
             # Strips page: the channel-strip keys target the MASTER (the
             # output section), not the cursor track — the page's knobs
@@ -1030,6 +1039,7 @@ def _upgrade_strips_banks(page: Page) -> None:
         bm.label = label
         bm.osc_address = addr
         bm.mode = "osc"
+        bm.osc_followup = ("/refresh",)
     page.swipes["swipe_left"] = ButtonMap(mode="none", label="")
     page.swipes["swipe_right"] = ButtonMap(mode="none", label="")
 
@@ -1065,6 +1075,14 @@ def _migrate_strips_page(cfg: "AppConfig") -> None:
         if not any(bm.role in ("bank_prev", "bank_next")
                    for bm in page.buttons.values()):
             _upgrade_strips_banks(page)
+        # Bank keys fire /refresh after paging so the new bank's state
+        # lands immediately. Configs saved between the bank-key build and
+        # this change carry bank keys without the follow-up; fill it in
+        # (idempotent).
+        for bm in page.buttons.values():
+            if bm.role in ("bank_prev", "bank_next") and bm.osc_address \
+                    in _OSC_FOLLOWUPS:
+                bm.osc_followup = _OSC_FOLLOWUPS[bm.osc_address]
         _strips_master_retarget(page)
         return
     if not any(p.name == "Mixer" for p in cfg.pages):
