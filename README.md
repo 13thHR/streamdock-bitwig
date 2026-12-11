@@ -330,23 +330,30 @@ meter: pull the master fader down and the spectrum follows it down.
 ### Strips page — eight channel strips, no plugins
 
 The **Strips** page turns the deck into a mini mixer bank: every pad
-draws **two track strips** (track name, Moss's volume read-out, and a
-horizontal 16-segment LED bar in the spectrum palette), so all four pads
-show **eight tracks** at once.
+draws **two VU-style track strips**, so all four pads show **eight
+tracks** at once. Each strip is a tick ruler beside a vertical gradient
+bar (green at the bottom through yellow to red at the top) over a
+**coloured name chip** — the chip wears the track's real Bitwig colour
+(Moss pushes `/track/{i}/color` as `rgb(r,g,b)`; a palette stands in
+until it arrives). The strip whose track the knob drives gets a **white
+selection triangle**.
 
 Each knob owns a **pair** of tracks — knob 1: tracks 1/2, knob 2: 3/4,
 knob 3: 5/6, knob 4: 7/8. **Press** a knob to toggle which member of its
-pair it drives (the strip's orange frame follows); **turn** it to move
-that track's volume, and the knob parks on the track's current fader
-value when you switch, so the first turn never jumps.
+pair it drives (the triangle follows); **turn** it to move that track's
+volume, and the knob parks on the track's current fader value when you
+switch, so the first turn never jumps.
 
 The VU bars are **Moss-native**: the bridge enables Moss's per-track VU
 notifications (`/track/vu 1`) at startup and on page entry, and Moss
 pushes `/track/{1-8}/vu` while tracks play — no plugin, no per-track
 setup, works with any audio device (the values come from inside
 Bitwig). Bars decay on their own when a track goes quiet; muted tracks
-draw dimmed. Track names appear once Moss has pushed them
-(`/track/{i}/name`), otherwise the strip falls back to "Track n".
+draw dimmed; missing tracks show a grey "—" chip. One note on stereo:
+Moss publishes a **single combined level per track** over OSC (verified
+by probe — hard-panned tracks never split the value), so each strip
+draws one bar; Moss keeps left/right internally for its own controllers
+but doesn't share them.
 
 Saved configs gain the Strips page automatically on load (inserted after
 Sends, once, idempotently).

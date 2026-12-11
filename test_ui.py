@@ -139,12 +139,13 @@ def main() -> int:
     bridge.state.track_names[1] = "Drums"
     bridge.state.track_vu[1] = 0.8
     bridge.state.track_vu_ts[1] = _time.monotonic()
-    bridge.state.strs["/track/2/volumeStr"] = "-3.2 dB"
+    bridge.state.track_colors[1] = (255, 97, 12)
     strips, active = _strip_pad_data(config, bridge.state, 1,
                                      _time.monotonic())
     assert strips[0]["name"] == "Drums"
-    assert strips[0]["vu"] > 0.7          # fresh push: barely decayed
-    assert strips[1]["db"] == "-3.2 dB"
+    assert strips[0]["levels"][0] > 0.7   # fresh push: barely decayed
+    assert strips[0]["color"] == (255, 97, 12)
+    assert strips[0]["track"] == 1 and strips[1]["track"] == 2
     assert active == 0
     img = render_track_strips_face(strips, active)
     assert img.size == TOUCH_KEY_SIZE

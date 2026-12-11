@@ -50,10 +50,23 @@ _MIXER_VAL_RE = re.compile(
 # Strips-page track state: Moss's native per-track VU (enabled with
 # /track/vu 1), names, exists flags, and the absolute-volume form the
 # pair-knob re-seed reads.
-_TRACK_VU_RE = re.compile(r"^/track/([1-8])/vu$")
-_TRACK_NAME_RE = re.compile(r"^/track/([1-8])/name$")
-_TRACK_EXISTS_RE = re.compile(r"^/track/([1-8])/exists$")
+# One branch for all per-track states the Strips page consumes: VU,
+# name, exists, colour — numbered OR selected-mirror form (Moss sends
+# either depending on when the value changed).
+_TRACK_STATE_RE = re.compile(
+    r"^/track/([1-8]|selected)/(vu|name|exists|color)$")
 _TRACK_VOL_NUM_RE = re.compile(r"^/track/([1-8])/volume$")
+_RGB_RE = re.compile(r"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,"
+                     r"\s*(\d{1,3})\s*\)$", re.IGNORECASE)
+
+
+def _parse_rgb(text: str) -> Optional[Tuple[int, int, int]]:
+    """Moss's {color} format: "rgb(r,g,b)" with 0-255 components."""
+    m = _RGB_RE.match(text.strip())
+    if m is None:
+        return None
+    rgb = tuple(min(255, max(0, int(g))) for g in m.groups())
+    return rgb  # type: ignore[return-value]
 # Master fader read-out ("-5.8 dB", "+0.0 dB"): the linear gain it implies
 # corrects the Spectrum Tap levels for Bitwig's post-chain master volume.
 _MASTER_DB_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)\s*dB$", re.IGNORECASE)
@@ -158,6 +171,10 @@ class FeedbackState:
                             # /track/{i}/name per track (Strips labels)
     track_exists: Dict[int, bool] = field(default_factory=dict)
                             # /track/{i}/exists per track
+    track_colors: Dict[int, Tuple[int, int, int]] = field(default_factory=dict)
+                            # /track/{i}/color: "rgb(r,g,b)" parsed to a
+                            # tuple - the Strips page's name chips wear
+                            # Bitwig's real track colours
     param_names: Dict[int, str] = field(default_factory=dict)
                             # /device/param/{n}/name: the real parameter
                             # name ("Filt Freq") for the pad labels.
@@ -561,30 +578,40 @@ class Bridge:
             if synced:
                 self._notify()
             return
-        # Strips page: Moss's native per-track VU (enabled with
-        # /track/vu 1). Values share the volume scale (0..resolution-1);
-        # normalise to 0..1 and stamp the time - quiet tracks push
-        # nothing, so the display decays the bars from the stamp. No
-        # notify: the 90 ms pad timer re-renders the strips on its own
-        # cadence (same as the spectrum zone).
-        m = _TRACK_VU_RE.match(address)
-        if m and args:
-            try:
-                val = int(args[0])
-            except (TypeError, ValueError):
-                return
-            top = max(1, self.config.osc_max_value - 1)
-            n = int(m.group(1))
-            self.state.track_vu[n] = max(0.0, min(1.0, val / top))
-            self.state.track_vu_ts[n] = time.monotonic()
-            return
-        m = _TRACK_NAME_RE.match(address)
-        if m and args:
-            self.state.track_names[int(m.group(1))] = str(args[0])
-            return
-        m = _TRACK_EXISTS_RE.match(address)
-        if m and args:
-            self.state.track_exists[int(m.group(1))] = bool(args[0])
+        # Strips page: Moss's native per-track state (VU enabled with
+        # /track/vu 1), in numbered OR selected-mirror form. The VU
+        # values share the volume scale (0..resolution-1); normalise to
+        # 0..1 and stamp the time - quiet tracks push nothing, so the
+        # display decays the bars from the stamp. No notify: the 90 ms
+        # pad timer re-renders the strips on its own cadence (same as
+        # the spectrum zone). selected/name is left to its dedicated
+        # branch below (it also feeds the channel-strip label).
+        m = _TRACK_STATE_RE.match(address)
+        if m and args and not (m.group(1) == "selected"
+                               and m.group(2) == "name"):
+            ident, attr = m.group(1), m.group(2)
+            if ident == "selected":
+                if not self.state.track_index:
+                    return
+                n = self.state.track_index
+            else:
+                n = int(ident)
+            if attr == "vu":
+                try:
+                    val = int(args[0])
+                except (TypeError, ValueError):
+                    return
+                top = max(1, self.config.osc_max_value - 1)
+                self.state.track_vu[n] = max(0.0, min(1.0, val / top))
+                self.state.track_vu_ts[n] = time.monotonic()
+            elif attr == "name":
+                self.state.track_names[n] = str(args[0])
+            elif attr == "exists":
+                self.state.track_exists[n] = bool(args[0])
+            else:  # color
+                rgb = _parse_rgb(str(args[0]))
+                if rgb is not None:
+                    self.state.track_colors[n] = rgb
             return
         if address == "/track/selected/name" and args:
             name = str(args[0])

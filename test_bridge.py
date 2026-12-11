@@ -854,6 +854,19 @@ def main() -> int:
                 osc_bridge.state.track_names.get(1) == "Drums"
                 and osc_bridge.state.track_exists.get(3) is False
                 and osc_bridge.state.track_vols.get(2) == 100)
+    # Colours: Moss's "rgb(r,g,b)" format, numbered + selected-mirror.
+    saved_ti = osc_bridge.state.track_index
+    osc_bridge._handle_osc_message("/track/1/color", ["rgb(255, 97, 12)"])
+    osc_bridge.state.track_index = 4
+    osc_bridge._handle_osc_message("/track/selected/color",
+                                   ["rgb(10, 20, 30)"])
+    osc_bridge._handle_osc_message("/track/selected/vu", [64])
+    ok &= check("track colours parse (numbered + selected mirror)",
+                osc_bridge.state.track_colors.get(1) == (255, 97, 12)
+                and osc_bridge.state.track_colors.get(4) == (10, 20, 30))
+    ok &= check("selected-mirror VU lands on the tracked track",
+                abs(osc_bridge.state.track_vu.get(4, 0.0) - 64 / 127) < 1e-9)
+    osc_bridge.state.track_index = saved_ti
     # Rotation writes the absolute track address of the active pair member.
     recorder.sent.clear()
     sk1.range_index = 0

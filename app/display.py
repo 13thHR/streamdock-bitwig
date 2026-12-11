@@ -246,18 +246,22 @@ def _strip_pad_data(config: AppConfig, state: Optional[FeedbackState],
 
     Pad k shows tracks 2k-1 / 2k; the pad's knob drives whichever member
     its range index points at. Everything degrades gracefully: no VU
-    stamp -> dark bar, no name push -> "Track n", no exists push -> the
-    track is assumed to exist.
+    stamp -> dark bar, no name push -> "Track n", no colour push -> the
+    palette fallback, no exists push -> the track is assumed to exist.
     """
     if state is None:
         return [], 0
     strips = []
     for n in (2 * key_num - 1, 2 * key_num):
+        vu = vu_display_level(state.track_vu.get(n, 0.0),
+                              state.track_vu_ts.get(n, now), now)
         strips.append({
+            "track": n,
             "name": state.track_names.get(n) or f"Track {n}",
-            "vu": vu_display_level(state.track_vu.get(n, 0.0),
-                                   state.track_vu_ts.get(n, now), now),
-            "db": state.strs.get(f"/track/{n}/volumeStr") or "",
+            # Moss publishes one combined VU value per track (probed:
+            # no L/R split over OSC), so every bar is the track level.
+            "levels": [vu],
+            "color": state.track_colors.get(n),
             "muted": state.track_attrs.get((n, "mute"), False),
             "exists": state.track_exists.get(n, True),
         })
@@ -347,15 +351,16 @@ class DisplayController:
         strip_keys = set(self.config.page.track_strip_keys)
         for knob in (1, 2, 3, 4):
             if knob in strip_keys:
-                # Strips pad: two track strips, dirty-checked on quantised
-                # (decayed) levels + read-outs so a steady mix never floods
-                # the USB link.
+                # Strips pad: two VU-style track strips, dirty-checked on
+                # quantised (decayed) levels + names + colours so a steady
+                # mix never floods the USB link.
                 strips, active = _strip_pad_data(self.config, state, knob,
                                                  time.monotonic())
                 sig = ("strips",
-                       tuple(round(s["vu"] * 24) for s in strips),
-                       tuple(s["db"] for s in strips),
+                       tuple(tuple(round(v * 24) for v in s["levels"])
+                             for s in strips),
                        tuple(s["name"] for s in strips),
+                       tuple(s["color"] for s in strips),
                        tuple(s["muted"] for s in strips),
                        tuple(s["exists"] for s in strips),
                        active)
