@@ -98,7 +98,10 @@ def main() -> int:
     ok &= check("lit segments draw Bitwig orange",
                 (255, 97, 12) in _rgb(img))
     ok &= check("hot segments draw red",
-                (239, 68, 68) in _rgb(img))
+                (255, 32, 32) in _rgb(img))
+    img_8 = render_spectrum_face([0.8] * 3)
+    ok &= check("red zone starts early enough to read at pad size",
+                (255, 32, 32) in _rgb(img_8))
     ok &= check("unlit segments draw dim shades (not blank)",
                 len(_rgb(img)) >= 4)
     dark = render_spectrum_face([0.0] * 6)

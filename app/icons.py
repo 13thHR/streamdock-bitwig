@@ -377,11 +377,14 @@ def render_knob_face(label: str = "", value: int = 0, max_value: int = 127,
 # The zone split is a fraction of the column height; each band draws its
 # segments in the colour of their position, lit when below the level and
 # dim (the "unlit LED" shade) above it - so the scale always reads.
+# Split over 12 segments: green 5 / yellow 2 / orange 2 / red 3. The red
+# is a pure, bright red (not a soft coral) and starts a segment earlier -
+# at pad size a muted red blends into the brand orange.
 _LED_ZONES = (
     (0.45, (24, 228, 96)),     # green  (#18E460, Bitwig neon)
-    (0.65, (255, 214, 10)),    # yellow
-    (0.85, (255, 97, 12)),     # orange (#FF610C, Bitwig brand)
-    (1.01, (239, 68, 68)),     # red
+    (0.62, (255, 214, 10)),    # yellow
+    (0.78, (255, 97, 12)),     # orange (#FF610C, Bitwig brand)
+    (1.01, (255, 32, 32)),     # red - pure + bright, clearly apart
 )
 _LED_SEGMENTS = 12             # segments per column
 _LED_DIM = 0.16                # unlit segment brightness
