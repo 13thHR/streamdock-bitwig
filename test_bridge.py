@@ -579,6 +579,12 @@ def main() -> int:
     osc_bridge._handle_osc_message("/master/volume", [77])
     ok &= check("master volume move syncs the master knob",
                 osc_config.encoders["knob_1"].value == 77)
+    # The pan knob pairs with it: index 1 = Master Pan, same sync path.
+    osc_config.encoders["knob_2"].range_index = 1
+    osc_bridge._handle_osc_message("/master/pan", [30])
+    ok &= check("master pan move syncs the paired pan knob",
+                osc_config.encoders["knob_2"].value == 30)
+    osc_config.encoders["knob_2"].range_index = 0
     osc_config.encoders["knob_1"].range_index = 0
     osc_bridge._mixer_last_write["/track/3/volume"] = 120
     osc_config.encoders["knob_1"].value = 0

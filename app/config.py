@@ -332,8 +332,10 @@ class AppConfig:
         # once, keeping them for a lossless toggle back.
         ensure_moss_translation(cfg)
         # The sends-era restructure (Sends page + spectrum zone) applies to
-        # configs saved before it, once and idempotently.
+        # configs saved before it, once and idempotently; the Master Pan
+        # pairing follows (it may need the send ranges already stripped).
         _migrate_send_zone(cfg)
+        _migrate_master_pan(cfg)
         return cfg
 
     def save(self, path: Path | str) -> None:
@@ -526,11 +528,15 @@ _KEY_TILES = {
 # from the DrivenByMoss manual's OSC chapters (values / master).
 # Knobs 3-4 are the spectrum zone: the sends moved to the dedicated Sends
 # page and freed these pads — they draw the 16-band LED meters
-# (app/spectrum.py) and the knobs are inert. Track Pan stays on knob 2.
+# (app/spectrum.py) and the knobs are inert. Track Pan stays on knob 2 and
+# PAIRS with knob 1: both lists are Track-then-Master, so one swipe keeps
+# the volume/pan pair on the same target (Master Volume + Master Pan —
+# Moss exposes /master/{attribute} for every track attribute).
 _MIX_KNOBS = [
     [("Track Volume", "/track/selected/volume"),
      ("Master Volume", "/master/volume")],
-    [("Track Pan", "/track/selected/pan")],
+    [("Track Pan", "/track/selected/pan"),
+     ("Master Pan", "/master/pan")],
     [],
     [],
 ]
@@ -651,8 +657,10 @@ def apply_moss_only(cfg: "AppConfig", enabled: bool) -> bool:
     if enabled:
         # A restored MIDI snapshot predates the Sends page / spectrum
         # zone: re-apply the restructure so an OSC deck never grows send
-        # knobs back on the mixer pages.
+        # knobs back on the mixer pages. The Master Pan pairing rides
+        # along (it pairs with the post-restructure knob shape).
         _migrate_send_zone(cfg)
+        _migrate_master_pan(cfg)
     if not 0 <= cfg.active_page < len(cfg.pages):
         cfg.active_page = 0
     return True
@@ -872,3 +880,33 @@ def _migrate_send_zone(cfg: "AppConfig") -> None:
             page.spectrum_keys = sorted(zone)
     if not 0 <= cfg.active_page < len(cfg.pages):
         cfg.active_page = 0
+
+
+def _migrate_master_pan(cfg: "AppConfig") -> None:
+    """Pair the pan knob with the volume knob's Master range.
+
+    Knob 1 swipes Track Volume -> Master Volume, but knob 2 carried only
+    Track Pan — so a deck left on Master Volume still had the pan knob
+    driving the selected track. Saved configs with that shape gain the
+    Master Pan range on knob 2, and its index aligns with knob 1's: a
+    deck already sitting on Master Volume lands on Master Pan.
+
+    Pattern-based and idempotent: it matches only the exact mixer-family
+    shape (knob 1 = Track+Master volume, knob 2 = Track Pan alone), and
+    once knob 2 carries two ranges the pattern never matches again.
+    """
+    for page in cfg.pages:
+        vol = page.encoders.get("knob_1")
+        pan = page.encoders.get("knob_2")
+        if vol is None or pan is None:
+            continue
+        if [r.osc_address for r in vol.ranges] != [
+                "/track/selected/volume", "/master/volume"]:
+            continue
+        if [r.osc_address for r in pan.ranges] != ["/track/selected/pan"]:
+            continue
+        pan.ranges.append(EncoderRange(label="Master Pan",
+                                       osc_address="/master/pan"))
+        # Align with the volume knob: the pair moves together.
+        pan.range_index = max(0, min(vol.range_index, len(pan.ranges) - 1))
+

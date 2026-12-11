@@ -86,9 +86,9 @@ def main() -> int:
     ok &= check("zone knobs are inert",
                 all(p.encoders[f"knob_{k}"].mode == "none"
                     for p in config.pages for k in p.spectrum_keys))
-    ok &= check("Track Pan stays on knob 2 of the mixer pages",
+    ok &= check("knob 2 pairs Track/Master Pan on the mixer pages",
                 all([r.osc_address for r in p.encoders["knob_2"].ranges]
-                    == ["/track/selected/pan"]
+                    == ["/track/selected/pan", "/master/pan"]
                     for p in config.pages
                     if p.name in ("Transport", "Track", "Mixer", "Project")))
     ok &= check("Clips zones the freed knobs 2-3, Crossfade stays",
@@ -155,7 +155,7 @@ def main() -> int:
                         for k in (3, 4)))
     ok &= check("migration keeps the non-send range on a shared knob",
                 [r.osc_address for r in mmix.encoders["knob_2"].ranges]
-                == ["/track/selected/pan"]
+                == ["/track/selected/pan", "/master/pan"]
                 and mmix.encoders["knob_2"].mode != "none"
                 and mmix.encoders["knob_2"].osc_address
                 == "/track/selected/pan")
@@ -172,6 +172,40 @@ def main() -> int:
                 == [p.name for p in migrated.pages]
                 and next(p for p in again.pages
                          if p.name == "Mixer").spectrum_keys == [3, 4])
+
+    # --- migration: Master Pan pairs the pan knob with the volume knob ---
+    old_shape = default_config().to_dict()
+    for pg in old_shape["pages"]:
+        if pg["name"] in ("Transport", "Track", "Mixer", "Project"):
+            # undo the pairing: knob 2 back to Track Pan alone, and the
+            # volume knob left sitting on Master Volume (index 1)
+            pg["encoders"]["knob_2"]["ranges"] = [
+                {"label": "Track Pan", "osc_address": "/track/selected/pan",
+                 "cc": None}]
+            pg["encoders"]["knob_1"]["range_index"] = 1
+    paired = AppConfig.from_dict(old_shape)
+    mixer_pages = ("Transport", "Track", "Mixer", "Project")
+    ok &= check("master-pan migration adds the paired range",
+                all([r.osc_address for r in p.encoders["knob_2"].ranges]
+                    == ["/track/selected/pan", "/master/pan"]
+                    for p in paired.pages if p.name in mixer_pages))
+    ok &= check("master-pan migration aligns the pan knob with the volume",
+                all(p.encoders["knob_2"].range_index
+                    == p.encoders["knob_1"].range_index == 1
+                    for p in paired.pages if p.name in mixer_pages))
+    ok &= check("master-pan migration spares other knob shapes",
+                not next(p for p in paired.pages
+                         if p.name == "Editing"
+                         ).encoders["knob_1"].ranges   # sim knob: no ranges
+                and [r.osc_address for r in next(p for p in paired.pages
+                                                 if p.name == "Clips"
+                                                 ).encoders["knob_4"].ranges]
+                == ["/master/volume", "/track/selected/volume"])
+    twice = AppConfig.from_dict(paired.to_dict())
+    ok &= check("master-pan migration is idempotent",
+                all([r.osc_address for r in p.encoders["knob_2"].ranges]
+                    == ["/track/selected/pan", "/master/pan"]
+                    for p in twice.pages if p.name in mixer_pages))
 
     # --- pages are independent ---
     config.buttons["key_5"].label = "ChangedOnPage1"

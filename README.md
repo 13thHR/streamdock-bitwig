@@ -179,6 +179,11 @@ Mixer / Project: knobs 3–4, Clips: knobs 2–3) draw a 16-band LED spectrum
 meter fed from Bitwig's master output (see *Spectrum Tap* below) — eye
 candy, the knobs there are inert.
 
+On those pages the volume and pan knobs **pair on swipes**: knob 1 cycles
+Track Volume → Master Volume while knob 2 cycles Track Pan → Master Pan
+(`/master/pan`, same Moss attribute family), so both dials always drive
+the same target.
+
 **Switching pages**
 
 - **On the deck:** the **Deck ◀ / Deck ▶** keys on the top row (right) of

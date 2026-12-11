@@ -112,6 +112,19 @@ def main() -> int:
         assert img.size[0] > 0 and img.size[1] > 0
     print("  [PASS] pan pad shows panStr + horizontal meter")
 
+    # Master pairing: one swipe puts volume AND pan on the master targets
+    # (index 1 on both knobs); the pan pad then reads /master/panStr.
+    from app.display import knob_label
+    vol = config.pages[0].encoders["knob_1"]
+    vol.range_index = 1
+    pan.range_index = 1
+    bridge.state.strs["/master/panStr"] = "+12.0 %"
+    assert knob_readout_text(pan, bridge.state) == "+12.0 %"
+    assert knob_label(pan) == "Master Pan"
+    vol.range_index = 0
+    pan.range_index = 0
+    print("  [PASS] master-pan pad reads /master/panStr when paired")
+
     # Device param pads: Moss's real name + valueStr read-out + dial face.
     from app.display import knob_label
     from app.icons import render_dial_face
