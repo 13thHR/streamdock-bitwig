@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -46,6 +47,13 @@ _PARAM_STR_RE = re.compile(r"/device/param/([1-8])/valueStr$")
 # follow manual moves in Bitwig. Sends have their own state path above.
 _MIXER_VAL_RE = re.compile(
     r"^(?:/track/(?:selected|[1-8])|/master)/(?:volume|pan)$")
+# Strips-page track state: Moss's native per-track VU (enabled with
+# /track/vu 1), names, exists flags, and the absolute-volume form the
+# pair-knob re-seed reads.
+_TRACK_VU_RE = re.compile(r"^/track/([1-8])/vu$")
+_TRACK_NAME_RE = re.compile(r"^/track/([1-8])/name$")
+_TRACK_EXISTS_RE = re.compile(r"^/track/([1-8])/exists$")
+_TRACK_VOL_NUM_RE = re.compile(r"^/track/([1-8])/volume$")
 # Master fader read-out ("-5.8 dB", "+0.0 dB"): the linear gain it implies
 # corrects the Spectrum Tap levels for Bitwig's post-chain master volume.
 _MASTER_DB_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)\s*dB$", re.IGNORECASE)
@@ -136,6 +144,20 @@ class FeedbackState:
                             # feedback keyed by (track, send) ->
                             # {"act": 0|1, "vol": 0..127}; lets the knob
                             # path wake sends stuck at volume 0.
+    track_vu: Dict[int, float] = field(default_factory=dict)
+                            # Moss /track/{i}/vu: 0..1 per track (the
+                            # Strips page's bars). Quiet tracks push
+                            # nothing - the display decays from the
+                            # timestamp below.
+    track_vu_ts: Dict[int, float] = field(default_factory=dict)
+                            # monotonic time of each track's last VU push
+    track_vols: Dict[int, int] = field(default_factory=dict)
+                            # last known /track/{i}/volume (raw Moss
+                            # scale): the Strips pair knobs park on it
+    track_names: Dict[int, str] = field(default_factory=dict)
+                            # /track/{i}/name per track (Strips labels)
+    track_exists: Dict[int, bool] = field(default_factory=dict)
+                            # /track/{i}/exists per track
     param_names: Dict[int, str] = field(default_factory=dict)
                             # /device/param/{n}/name: the real parameter
                             # name ("Filt Freq") for the pad labels.
@@ -206,6 +228,11 @@ class Bridge:
         # Ask Moss for a state flush: its /track/{i}/selected flags seed the
         # deck's track reference so track stepping works from the first press.
         self.osc.send(self.config.osc_host, self.config.osc_port, "/refresh")
+        # Strips page: enable Moss's native per-track VU notifications at
+        # startup (re-sent on every Strips-page entry — see
+        # on_page_entered — so a Moss restart never leaves the bars dark).
+        self.osc.send(self.config.osc_host, self.config.osc_port,
+                      "/track/vu", 1)
         # Custom page: point the action keys at subpage 0 — a config saved
         # while another subpage was showing would carry its labels — and
         # pull the action names from Bitwig's settings file.
@@ -512,6 +539,11 @@ class Bridge:
             except (TypeError, ValueError):
                 return
             canon = self._resolve_track_address(address)
+            # Remember fader positions for the Strips page: the pair knobs
+            # park on the tracked value when they switch members.
+            vm = _TRACK_VOL_NUM_RE.match(canon)
+            if vm is not None and address.endswith("/volume"):
+                self.state.track_vols[int(vm.group(1))] = val
             if self._mixer_last_write.get(canon) == val:
                 return
             top = max(1, self.config.osc_max_value - 1)
@@ -529,11 +561,39 @@ class Bridge:
             if synced:
                 self._notify()
             return
+        # Strips page: Moss's native per-track VU (enabled with
+        # /track/vu 1). Values share the volume scale (0..resolution-1);
+        # normalise to 0..1 and stamp the time - quiet tracks push
+        # nothing, so the display decays the bars from the stamp. No
+        # notify: the 90 ms pad timer re-renders the strips on its own
+        # cadence (same as the spectrum zone).
+        m = _TRACK_VU_RE.match(address)
+        if m and args:
+            try:
+                val = int(args[0])
+            except (TypeError, ValueError):
+                return
+            top = max(1, self.config.osc_max_value - 1)
+            n = int(m.group(1))
+            self.state.track_vu[n] = max(0.0, min(1.0, val / top))
+            self.state.track_vu_ts[n] = time.monotonic()
+            return
+        m = _TRACK_NAME_RE.match(address)
+        if m and args:
+            self.state.track_names[int(m.group(1))] = str(args[0])
+            return
+        m = _TRACK_EXISTS_RE.match(address)
+        if m and args:
+            self.state.track_exists[int(m.group(1))] = bool(args[0])
+            return
         if address == "/track/selected/name" and args:
             name = str(args[0])
             if name != self.state.track_name:
                 self.state.track_name = name
                 self._notify()
+            # Mirror into the per-track memory: the Strips labels read it.
+            if self.state.track_index:
+                self.state.track_names[self.state.track_index] = name
             return
         # Channel-strip feedback for the tracked track lights Mute/Solo/Arm/Mon.
         # Every push is also remembered per track, so switching tracks can
@@ -817,6 +877,14 @@ class Bridge:
             return   # refinement levels are meaningless for sim knobs
         if em.mode == "none":
             return   # spectrum-zone knob: inert
+        if em.press_cycles_ranges and len(em.ranges) >= 2:
+            # Strips page: press toggles which track of the pair the knob
+            # drives (1/2, 3/4, 5/6, 7/8). Park the position on the new
+            # track's known fader value so the first turn doesn't jump.
+            em.cycle_range()
+            self._seed_knob_from_track(em)
+            self._notify()
+            return
         n = self._switch_param_of(em)
         if n is not None:
             # Switch-type param: press toggles On/Off (cycling refinement
@@ -1047,6 +1115,40 @@ class Bridge:
                 em.sim = ""
                 em.osc_address = addr
         self._notify()
+
+    def _seed_knob_from_track(self, em) -> None:
+        """Park a pair knob on its active track's known fader value.
+
+        The Strips page's knobs drive /track/{n}/volume; after a pair
+        toggle (or on page entry) the stored position belongs to the
+        previous track. Moss's volume pushes remember every fader, so the
+        knob jumps straight onto the new track's value instead of leaving
+        the first turn to snap from a stale position.
+        """
+        rng = em.current_range()
+        addr = rng.osc_address if rng is not None else ""
+        m = _TRACK_VOL_NUM_RE.match(addr or "")
+        if m is None:
+            return
+        val = self.state.track_vols.get(int(m.group(1)))
+        if val is None:
+            return
+        top = max(1, self.config.osc_max_value - 1)
+        em.value = max(0, min(127, round(val / top * 127)))
+
+    def on_page_entered(self, page_name: str) -> None:
+        """Bridge-side page-entry side effects (called by the UI).
+
+        Strips: re-enable Moss's VU notifications (a Moss restart forgets
+        them) and park every pair knob on its track's fader value.
+        """
+        if page_name != "Strips":
+            return
+        self.osc.send(self.config.osc_host, self.config.osc_port,
+                      "/track/vu", 1)
+        for em in self.config.page.encoders.values():
+            if em.press_cycles_ranges:
+                self._seed_knob_from_track(em)
 
     # ---- feedback <- Bitwig -------------------------------------------
     def _handle_feedback(self, msg: mido.Message) -> None:

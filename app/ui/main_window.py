@@ -272,6 +272,8 @@ class MainWindow(QMainWindow):
         enter = page_enter_osc(self.config.page.name)
         if enter:
             self.bridge.send_osc(enter)
+        # Bridge-side entry effects (Strips: re-enable VU, park the knobs).
+        self.bridge.on_page_entered(self.config.page.name)
         self._update_subpage_bar()
 
     def _build_device_view(self) -> QWidget:
@@ -503,8 +505,9 @@ class MainWindow(QMainWindow):
         self.device_view.refresh_pads()
 
     def _update_spectrum_timer(self) -> None:
-        """Run the LED-meter refresh only while a spectrum page is live."""
-        if self.config.page.spectrum_keys:
+        """Run the LED-meter refresh while a spectrum or strips page is
+        live (the strips' VU bars decay on the same cadence)."""
+        if self.config.page.spectrum_keys or self.config.page.track_strip_keys:
             if not self._spectrum_timer.isActive():
                 self._spectrum_timer.start()
         else:

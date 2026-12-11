@@ -133,6 +133,10 @@ class EncoderMap:
                                 # Bitwig shortcut instead of sending OSC/MIDI
     ranges: List[EncoderRange] = field(default_factory=list)
     range_index: int = 0        # active entry of ``ranges``
+    press_cycles_ranges: bool = False  # True: pressing the knob moves to
+                                       # the next range instead of cycling
+                                       # the refinement level (the Strips
+                                       # page's track-pair toggle)
 
     @property
     def step(self) -> int:
@@ -172,6 +176,10 @@ class Page:
     # meter instead of the knob read-out (the old send zone). The knobs
     # there are inert (mode "none", no ranges).
     spectrum_keys: List[int] = field(default_factory=list)
+    # Strip pad numbers (1-4) whose face draws two track strips each (the
+    # Strips page: name + VU bar + dB per track). Pad k shows tracks
+    # 2k-1 / 2k; knob k drives the active member of that pair.
+    track_strip_keys: List[int] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -180,6 +188,7 @@ class Page:
             "encoders": {k: asdict(v) for k, v in self.encoders.items()},
             "swipes": {k: asdict(v) for k, v in self.swipes.items()},
             "spectrum_keys": list(self.spectrum_keys),
+            "track_strip_keys": list(self.track_strip_keys),
         }
 
     @classmethod
@@ -192,6 +201,8 @@ class Page:
         page.swipes = {k: _build(ButtonMap, v)
                        for k, v in data.get("swipes", {}).items()}
         page.spectrum_keys = [int(k) for k in data.get("spectrum_keys", [])]
+        page.track_strip_keys = [int(k)
+                                 for k in data.get("track_strip_keys", [])]
         return page
 
 
@@ -336,6 +347,7 @@ class AppConfig:
         # pairing follows (it may need the send ranges already stripped).
         _migrate_send_zone(cfg)
         _migrate_master_pan(cfg)
+        _migrate_strips_page(cfg)
         return cfg
 
     def save(self, path: Path | str) -> None:
@@ -437,7 +449,8 @@ _CUSTOM_LCD = [
 _PAGE_ENCODERS = {
     name: [("Knob 1", 20), ("Knob 2", 21), ("Knob 3", 22), ("Knob 4", 23)]
     for name in ("Transport", "Track", "Device", "Clips", "Editing",
-                 "Navigation", "Mixer", "Sends", "Project", "Custom")
+                 "Navigation", "Mixer", "Sends", "Strips", "Project",
+                 "Custom")
 }
 
 # Moss OSC button addresses for the starter pages (used when moss_only is on).
@@ -548,6 +561,18 @@ _SEND_KNOBS = [
     [],
     [],
 ]
+# The Strips page: every pad draws two track strips (name + VU bar + dB),
+# and each knob owns a PAIR of tracks - knob 1: tracks 1/2, knob 2: 3/4,
+# knob 3: 5/6, knob 4: 7/8. Pressing a knob toggles which member of its
+# pair it drives (press_cycles_ranges); rotation writes that track's
+# volume. Moss's native /track/{1-8}/vu pushes (enabled with /track/vu 1)
+# feed the bars - no plugin, no per-track setup.
+_STRIPS_KNOBS = [
+    [("Track 1", "/track/1/volume"), ("Track 2", "/track/2/volume")],
+    [("Track 3", "/track/3/volume"), ("Track 4", "/track/4/volume")],
+    [("Track 5", "/track/5/volume"), ("Track 6", "/track/6/volume")],
+    [("Track 7", "/track/7/volume"), ("Track 8", "/track/8/volume")],
+]
 # Device pages expose up to 8 parameters (Moss /device/param/{1-8}). The
 # knobs cover 1-4 and a strip swipe moves every knob to 5-8, so pages with
 # more than four options reveal the rest on the same dials. Slots that do
@@ -606,6 +631,7 @@ _PAGE_KNOB_RANGES = {
     "Device": _DEV_KNOBS,
     "Custom": _DEV_KNOBS,
     "Sends": _SEND_KNOBS,
+    "Strips": _STRIPS_KNOBS,
     # Clips: the sends moved to the Sends page, freeing knobs 2-3 (the
     # spectrum zone). Crossfade stays on knob 1, Master/Track Volume on 4.
     "Clips": [
@@ -661,6 +687,7 @@ def apply_moss_only(cfg: "AppConfig", enabled: bool) -> bool:
         # along (it pairs with the post-restructure knob shape).
         _migrate_send_zone(cfg)
         _migrate_master_pan(cfg)
+        _migrate_strips_page(cfg)
     if not 0 <= cfg.active_page < len(cfg.pages):
         cfg.active_page = 0
     return True
@@ -715,15 +742,21 @@ def ensure_moss_translation(cfg: "AppConfig") -> None:
 
 
 def _make_page(name: str, lcd: list, keys_overrides=None,
-               spectrum_keys=None) -> Page:
+               spectrum_keys=None, track_strip_keys=None,
+               press_cycles_ranges: bool = False) -> Page:
     """Build one starter page from an LCD spec list.
 
     The four touch pads carry no command: they are the knob read-outs
     (value + VU) drawn by the display layer — except the pads listed in
-    ``spectrum_keys``, which draw the 16-band LED spectrum meter.
+    ``spectrum_keys``, which draw the 16-band LED spectrum meter, or
+    ``track_strip_keys``, which draw two track strips each. With
+    ``press_cycles_ranges`` the knobs' press moves to the next range
+    instead of cycling the refinement level (the Strips page's
+    track-pair toggle).
     """
     page = Page(name=name)
     page.spectrum_keys = [int(k) for k in (spectrum_keys or [])]
+    page.track_strip_keys = [int(k) for k in (track_strip_keys or [])]
     for key_id in TOUCH_KEY_IDS:
         page.buttons[key_id] = ButtonMap(mode="none", color=KEY_BG)
     for key_id, (label, note, role, icon) in zip(LCD_KEY_IDS, lcd):
@@ -773,6 +806,8 @@ def _make_page(name: str, lcd: list, keys_overrides=None,
             # Spectrum-zone pad: the knob is inert (no OSC, no refinement
             # cycling) — the pad draws the LED meter instead.
             em.mode = "none"
+        if press_cycles_ranges and em.ranges:
+            em.press_cycles_ranges = True
         page.encoders[key_id] = em
     # Swipes cycle knob ranges; page navigation moved to the Deck keys.
     page.swipes["swipe_left"] = ButtonMap(mode="range_prev", label="Range ◀")
@@ -798,6 +833,10 @@ def default_pages() -> List[Page]:
         # freed on the mixer pages became the spectrum zone; knobs 3-4 here
         # continue the meter so no pad is dead.
         _make_page("Sends", _MIXER_LCD, spectrum_keys=[3, 4]),
+        # Strips: eight channel strips (two per pad) fed by Moss's native
+        # /track/{1-8}/vu; each knob toggles between its pair's tracks.
+        _make_page("Strips", _MIXER_LCD, track_strip_keys=[1, 2, 3, 4],
+                   press_cycles_ranges=True),
         _make_page("Project", _PROJECT_LCD, spectrum_keys=[3, 4]),
         _make_page("Custom", _CUSTOM_LCD),
     ]
@@ -852,6 +891,11 @@ def _migrate_send_zone(cfg: "AppConfig") -> None:
                for p in cfg.pages for em in p.encoders.values()):
         return
     sends_page = _make_page("Sends", _MIXER_LCD, spectrum_keys=[3, 4])
+    if cfg.moss_only:
+        # The migration runs AFTER ensure_moss_translation, so the freshly
+        # built page would otherwise carry MIDI modes the Moss-only bridge
+        # bypasses (dead knobs + dead keys). Translate it here.
+        _translate_page_to_osc(sends_page)
     idx = next((i for i, p in enumerate(cfg.pages) if p.name == "Mixer"),
                len(cfg.pages) - 1)
     cfg.pages.insert(idx + 1, sends_page)
@@ -909,4 +953,34 @@ def _migrate_master_pan(cfg: "AppConfig") -> None:
                                        osc_address="/master/pan"))
         # Align with the volume knob: the pair moves together.
         pan.range_index = max(0, min(vol.range_index, len(pan.ranges) - 1))
+
+
+def _migrate_strips_page(cfg: "AppConfig") -> None:
+    """Add the Strips page (8 track strips + pair knobs) to saved configs.
+
+    Idempotent (keyed on the page's presence) and gated on the config
+    being page-era (a Mixer page exists): flat pre-pages legacy configs
+    keep their single wrapped page untouched. The page lands after Sends
+    (after Mixer when no Sends page exists), matching ``default_pages``.
+    A Moss-only deck gets the page translated on insertion — the
+    migrations run after ``ensure_moss_translation``, so an untranslated
+    page would carry MIDI modes the bridge bypasses.
+    """
+    if any(p.name == "Strips" for p in cfg.pages):
+        return
+    if not any(p.name == "Mixer" for p in cfg.pages):
+        return
+    page = _make_page("Strips", _MIXER_LCD, track_strip_keys=[1, 2, 3, 4],
+                      press_cycles_ranges=True)
+    if cfg.moss_only:
+        _translate_page_to_osc(page)
+    anchor = next((i for i, p in enumerate(cfg.pages)
+                   if p.name in ("Sends", "Mixer")), None)
+    if anchor is None:
+        cfg.pages.append(page)
+    else:
+        # After Sends when present, after Mixer otherwise.
+        sends = next((i for i, p in enumerate(cfg.pages)
+                      if p.name == "Sends"), None)
+        cfg.pages.insert((sends if sends is not None else anchor) + 1, page)
 

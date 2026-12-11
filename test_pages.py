@@ -35,11 +35,12 @@ def main() -> int:
 
     # --- defaults ---
     config = default_config()
-    ok &= check("default config has 10 pages", len(config.pages) == 10)
+    ok &= check("default config has 11 pages", len(config.pages) == 11)
     ok &= check("page names",
                 [p.name for p in config.pages]
                 == ["Transport", "Track", "Device", "Clips", "Editing",
-                    "Navigation", "Mixer", "Sends", "Project", "Custom"])
+                    "Navigation", "Mixer", "Sends", "Strips", "Project",
+                    "Custom"])
     ok &= check("touch pads are pure knob read-outs",
                 all(pg.buttons["key_1"].mode == "none"
                     for pg in config.pages))
@@ -65,10 +66,12 @@ def main() -> int:
     # the rest of the device page's parameters on the same four knobs.
     ok &= check("device knobs pair params 1-4 with 5-8",
                 all([r.osc_address
-                     for r in config.pages[idx].encoders[f"knob_{k}"].ranges]
+                     for r in next(p for p in config.pages
+                                   if p.name == nm
+                                   ).encoders[f"knob_{k}"].ranges]
                     == [f"/device/param/{k}/value",
                         f"/device/param/{k + 4}/value"]
-                    for idx in (2, 9)          # Device, Custom
+                    for nm in ("Device", "Custom")
                     for k in (1, 2, 3, 4)))
 
     # --- Sends page + spectrum zone ---
@@ -112,9 +115,11 @@ def main() -> int:
 
     # --- migration: a saved pre-restructure config gets restructured ---
     legacy = default_config().to_dict()
-    legacy["pages"] = [p for p in legacy["pages"] if p["name"] != "Sends"]
+    legacy["pages"] = [p for p in legacy["pages"]
+                       if p["name"] not in ("Sends", "Strips")]
     for pg in legacy["pages"]:
         pg["spectrum_keys"] = []
+        pg["track_strip_keys"] = []
     mix = next(p for p in legacy["pages"] if p["name"] == "Mixer")
     mix["encoders"]["knob_2"]["ranges"] = [
         {"label": "Track Pan", "osc_address": "/track/selected/pan",
@@ -146,7 +151,14 @@ def main() -> int:
     ok &= check("migration re-inserts Sends after Mixer",
                 [p.name for p in migrated.pages]
                 == ["Transport", "Track", "Device", "Clips", "Editing",
-                    "Navigation", "Mixer", "Sends", "Project", "Custom"])
+                    "Navigation", "Mixer", "Sends", "Strips", "Project",
+                    "Custom"])
+    ok &= check("migrated pages speak OSC in a Moss-only deck",
+                next(p for p in migrated.pages
+                     if p.name == "Sends").encoders["knob_1"].mode == "osc"
+                and next(p for p in migrated.pages
+                         if p.name == "Strips").encoders["knob_1"].mode
+                == "osc")
     mmix = next(p for p in migrated.pages if p.name == "Mixer")
     ok &= check("migration zones only the fully-freed knobs (3-4)",
                 mmix.spectrum_keys == [3, 4]
@@ -206,6 +218,23 @@ def main() -> int:
                 all([r.osc_address for r in p.encoders["knob_2"].ranges]
                     == ["/track/selected/pan", "/master/pan"]
                     for p in twice.pages if p.name in mixer_pages))
+
+    # --- Strips page: eight track strips, pair knobs ---
+    strips = next(p for p in config.pages if p.name == "Strips")
+    ok &= check("Strips page zones all four pads",
+                strips.track_strip_keys == [1, 2, 3, 4])
+    ok &= check("Strips knobs own track pairs with press-toggle",
+                all([r.osc_address
+                     for r in strips.encoders[f"knob_{k}"].ranges]
+                    == [f"/track/{2 * k - 1}/volume",
+                        f"/track/{2 * k}/volume"]
+                    and strips.encoders[f"knob_{k}"].press_cycles_ranges
+                    for k in (1, 2, 3, 4)))
+    ok &= check("Strips page survives a round-trip",
+                next(p for p in AppConfig.from_dict(
+                    config.to_dict()).pages
+                     if p.name == "Strips").encoders["knob_2"]
+                .press_cycles_ranges)
 
     # --- pages are independent ---
     config.buttons["key_5"].label = "ChangedOnPage1"

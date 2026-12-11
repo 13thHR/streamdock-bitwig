@@ -831,6 +831,62 @@ def main() -> int:
                 fake_spec.fed[-1] == [0.5] * 16)
     osc_bridge.spectrum = None
 
+    # --- Strips page: VU storage, names, pair-toggle, VU enable ---
+    strips_idx = next(i for i, p in enumerate(osc_config.pages)
+                      if p.name == "Strips")
+    osc_config.set_active_page(strips_idx)
+    sk1 = osc_config.pages[strips_idx].encoders["knob_1"]
+    ok &= check("strips knob 1 owns the track 1/2 pair",
+                [r.osc_address for r in sk1.ranges]
+                == ["/track/1/volume", "/track/2/volume"]
+                and sk1.press_cycles_ranges)
+    # VU feedback: normalised + stamped; names / exists / volumes stored.
+    osc_bridge._handle_osc_message("/track/1/vu", [64])
+    osc_bridge._handle_osc_message("/track/2/vu", [127])
+    osc_bridge._handle_osc_message("/track/1/name", ["Drums"])
+    osc_bridge._handle_osc_message("/track/3/exists", [0])
+    osc_bridge._handle_osc_message("/track/2/volume", [100])
+    ok &= check("VU levels normalise to 0..1 with a timestamp",
+                abs(osc_bridge.state.track_vu[1] - 64 / 127) < 1e-9
+                and osc_bridge.state.track_vu[2] == 1.0
+                and osc_bridge.state.track_vu_ts.get(1, 0) > 0)
+    ok &= check("track names / exists / volumes are remembered",
+                osc_bridge.state.track_names.get(1) == "Drums"
+                and osc_bridge.state.track_exists.get(3) is False
+                and osc_bridge.state.track_vols.get(2) == 100)
+    # Rotation writes the absolute track address of the active pair member.
+    recorder.sent.clear()
+    sk1.range_index = 0
+    sk1.value = 64
+    osc_device.simulate_knob_rotate(1, "right")
+    ok &= check("strips rotation writes the active track's volume",
+                recorder.sent[-1][0] == "/track/1/volume")
+    # Press toggles the pair member AND parks on its known fader value.
+    sk1.value = 10
+    osc_device.simulate_knob_press(1)
+    ok &= check("press toggles the pair and re-seeds the fader position",
+                sk1.range_index == 1 and sk1.value == 100)
+    osc_device.simulate_knob_press(1)
+    ok &= check("press toggles back to the first pair member",
+                sk1.range_index == 0)
+    # Page entry re-enables Moss's VU notifications (Moss restarts forget).
+    recorder.sent.clear()
+    osc_bridge.on_page_entered("Strips")
+    ok &= check("entering the Strips page re-enables VU",
+                ("/track/vu", 1) in recorder.sent)
+    osc_bridge.on_page_entered("Mixer")   # other pages: no VU traffic
+    n_vu = sum(1 for a, _v in recorder.sent if a == "/track/vu")
+    ok &= check("other pages send no VU enable", n_vu == 1)
+    # Startup: a fresh bridge enables VU right after attaching.
+    boot_bridge = Bridge(default_config(), CapturingMidi(), MockDevice())
+    boot_rec = OscRecorder()
+    boot_bridge.osc = boot_rec
+    boot_bridge.attach()
+    ok &= check("startup enables Moss VU notifications",
+                ("/track/vu", 1) in boot_rec.sent)
+    boot_bridge.detach()
+    osc_config.set_active_page(mx_idx)
+
     # --- Navigation knob banks: Layout Mix/Mixer -> mixer, Arrange -> arranger.
     # Pressing only rewrites the knob fields + fires the key's OSC command
     # (no knob rotation, so no simulated input is emitted). ---

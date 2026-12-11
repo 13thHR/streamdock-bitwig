@@ -28,9 +28,10 @@ Auriteq Flow ─USB HID─▶ [Bridge App] ─▶ DrivenByMoss (Bitwig) ──�
 - **DrivenByMoss OSC link** — the deck speaks the Moss OSC protocol directly
   over UDP: no controller script, no virtual MIDI ports.
 - **Pages** — switch the whole deck layout (LCD keys, touch keys, encoders,
-  swipes) between **ten pages**: Transport, Track, Device, Clips, Editing,
-  Navigation, Mixer, Sends, Project and Custom. The **Deck ◀ / Deck ▶** keys
-  (top row, right) switch pages on every layout; the app also has page tabs.
+  swipes) between **eleven pages**: Transport, Track, Device, Clips, Editing,
+  Navigation, Mixer, Sends, Strips, Project and Custom. The **Deck ◀ / Deck ▶**
+  keys (top row, right) switch pages on every layout; the app also has page
+  tabs.
 - **Custom page with Moss actions** — the 20 DrivenByMoss assignable actions
   (`/action/{1-20}`) spread over four subpages of six keys; **Bank ▲/▼**
   cycles the subpages on the deck (the numbered boxes in the app do the
@@ -158,7 +159,7 @@ The deck layout is split into **pages** — each page is a complete set of
 mappings for the 10 LCD keys, 4 touch keys, 4 encoders and the swipe gesture.
 Switching pages re-labels the LCD keys and changes what every control sends.
 
-Ten pages ship by default. Every assigned control sends its OSC address —
+Eleven pages ship by default. Every assigned control sends its OSC address —
 or, on the arranger knobs, simulates a Bitwig keyboard / mouse shortcut.
 
 | Page | Notable keys |
@@ -171,6 +172,7 @@ or, on the arranger knobs, simulates a Bitwig keyboard / mouse shortcut.
 | **Navigation** | Layout / Mixer / editor shortcuts; knobs = arranger zoom / scroll |
 | **Mixer** | Arm, Solo, Mute, Track ◀/▶ + Mon |
 | **Sends** | Send 1 / Send 2 knobs; the pads the sends freed draw the LED spectrum |
+| **Strips** | Eight channel strips (name + VU bar + dB); each knob toggles its track pair |
 | **Project** | Save, Project ◀/▶, Engine |
 | **Custom** | six Moss actions per subpage; Bank ▲/▼ cycles 1-6 / 7-12 / 13-18 / 19-20 |
 
@@ -324,6 +326,30 @@ volume (the fader sits after the device chain), so the bridge rescales
 the incoming levels by the fader's linear gain — read from Moss's
 `/master/volumeStr` — and the meters behave like a true post-fader
 meter: pull the master fader down and the spectrum follows it down.
+
+### Strips page — eight channel strips, no plugins
+
+The **Strips** page turns the deck into a mini mixer bank: every pad
+draws **two track strips** (track name, Moss's volume read-out, and a
+horizontal 16-segment LED bar in the spectrum palette), so all four pads
+show **eight tracks** at once.
+
+Each knob owns a **pair** of tracks — knob 1: tracks 1/2, knob 2: 3/4,
+knob 3: 5/6, knob 4: 7/8. **Press** a knob to toggle which member of its
+pair it drives (the strip's orange frame follows); **turn** it to move
+that track's volume, and the knob parks on the track's current fader
+value when you switch, so the first turn never jumps.
+
+The VU bars are **Moss-native**: the bridge enables Moss's per-track VU
+notifications (`/track/vu 1`) at startup and on page entry, and Moss
+pushes `/track/{1-8}/vu` while tracks play — no plugin, no per-track
+setup, works with any audio device (the values come from inside
+Bitwig). Bars decay on their own when a track goes quiet; muted tracks
+draw dimmed. Track names appear once Moss has pushed them
+(`/track/{i}/name`), otherwise the strip falls back to "Track n".
+
+Saved configs gain the Strips page automatically on load (inserted after
+Sends, once, idempotently).
 
 Install (one time): double-click `spectrum-tap\install-plugin.bat`
 (copies `SpectrumTap.clap` to Bitwig's CLAP folder

@@ -23,6 +23,10 @@ def main() -> int:
     import app.bridge as _bridge_mod
     _bridge_mod.read_action_names = lambda: [""] * 20
     config = default_config()
+    # Isolate from a live Moss: never bind the feedback port, so real
+    # Bitwig responses can't race the test's injected state (the device
+    # /track asserts read state the test controls exclusively).
+    config.osc_listen_port = 0
     midi = MidiBridge()
     device = MockDevice()
     device.start()
@@ -124,6 +128,36 @@ def main() -> int:
     vol.range_index = 0
     pan.range_index = 0
     print("  [PASS] master-pan pad reads /master/panStr when paired")
+
+    # Strips page: two-track strip faces + the VU decay maths.
+    import time as _time
+    from app.display import _strip_pad_data, key_face, vu_display_level
+    from app.icons import TOUCH_KEY_SIZE, render_track_strips_face
+    strips_page = next(p for p in config.pages if p.name == "Strips")
+    config.set_active_page(next(i for i, p in enumerate(config.pages)
+                                if p.name == "Strips"))
+    bridge.state.track_names[1] = "Drums"
+    bridge.state.track_vu[1] = 0.8
+    bridge.state.track_vu_ts[1] = _time.monotonic()
+    bridge.state.strs["/track/2/volumeStr"] = "-3.2 dB"
+    strips, active = _strip_pad_data(config, bridge.state, 1,
+                                     _time.monotonic())
+    assert strips[0]["name"] == "Drums"
+    assert strips[0]["vu"] > 0.7          # fresh push: barely decayed
+    assert strips[1]["db"] == "-3.2 dB"
+    assert active == 0
+    img = render_track_strips_face(strips, active)
+    assert img.size == TOUCH_KEY_SIZE
+    face = key_face(config, "key_1", bridge.state)
+    assert face is not None and face.size == TOUCH_KEY_SIZE
+    # Decay: full within the grace, zero after the fall, between in time.
+    now = _time.monotonic()
+    assert vu_display_level(0.8, now, now) == 0.8
+    assert vu_display_level(0.8, now - 1.0, now) == 0.0
+    mid = vu_display_level(0.8, now - 0.35, now)
+    assert 0.0 < mid < 0.8
+    config.set_active_page(0)
+    print("  [PASS] strips face renders + VU decays over time")
 
     # Device param pads: Moss's real name + valueStr read-out + dial face.
     from app.display import knob_label

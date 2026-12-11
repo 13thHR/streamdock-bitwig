@@ -7,6 +7,7 @@ is on the deck.
 from __future__ import annotations
 
 import re
+import time
 from dataclasses import replace
 from typing import List, Optional
 
@@ -16,7 +17,8 @@ from .device import _BaseDevice
 from .icons import (BITWIG_BLACK, LCD_KEY_SIZE, TOUCH_KEY_SIZE, load_tiles,
                     render_dial_face, render_icon_key, render_key,
                     render_knob_face, render_menu_face, render_plain,
-                    render_spectrum_face, render_switch_face, render_text_face,
+                    render_spectrum_face, render_switch_face,
+                    render_text_face, render_track_strips_face,
                     round_corners)
 
 
@@ -223,6 +225,47 @@ def _spectrum_slices(keys: List[int], total: int = 16) -> dict:
     return out
 
 
+# Strips-page VU decay: Moss pushes /track/{n}/vu only while a track is
+# hot, so a bar must fall on its own once the pushes stop. Hold the last
+# value briefly (pushes arrive in bursts), then walk to zero.
+_VU_GRACE = 0.15
+_VU_FALL = 0.55
+
+
+def vu_display_level(level: float, ts: float, now: float) -> float:
+    """Decayed VU level: full during the burst grace, linear fall after."""
+    age = now - ts
+    if age <= _VU_GRACE:
+        return level
+    return level * max(0.0, 1.0 - (age - _VU_GRACE) / _VU_FALL)
+
+
+def _strip_pad_data(config: AppConfig, state: Optional[FeedbackState],
+                    key_num: int, now: float):
+    """The two strips for one Strips-page pad + the knob-driven member.
+
+    Pad k shows tracks 2k-1 / 2k; the pad's knob drives whichever member
+    its range index points at. Everything degrades gracefully: no VU
+    stamp -> dark bar, no name push -> "Track n", no exists push -> the
+    track is assumed to exist.
+    """
+    if state is None:
+        return [], 0
+    strips = []
+    for n in (2 * key_num - 1, 2 * key_num):
+        strips.append({
+            "name": state.track_names.get(n) or f"Track {n}",
+            "vu": vu_display_level(state.track_vu.get(n, 0.0),
+                                   state.track_vu_ts.get(n, now), now),
+            "db": state.strs.get(f"/track/{n}/volumeStr") or "",
+            "muted": state.track_attrs.get((n, "mute"), False),
+            "exists": state.track_exists.get(n, True),
+        })
+    em = config.encoders.get(f"knob_{key_num}")
+    active = em.range_index if em is not None else 0
+    return strips, active
+
+
 def key_face(config: AppConfig, key_id: str,
              state: Optional[FeedbackState] = None, spectrum=None):
     """Render any key: pads (1-4) show their knob's VU readout - or the
@@ -233,6 +276,10 @@ def key_face(config: AppConfig, key_id: str,
     except (IndexError, ValueError):
         return None
     if 1 <= key_num <= 4:
+        if key_num in config.page.track_strip_keys:
+            strips, active = _strip_pad_data(config, state, key_num,
+                                             time.monotonic())
+            return round_corners(render_track_strips_face(strips, active))
         sk = config.page.spectrum_keys
         if key_num in sk:
             if spectrum is None:
@@ -297,7 +344,32 @@ class DisplayController:
         """
         changed = False
         slices = _spectrum_slices(self.config.page.spectrum_keys)
+        strip_keys = set(self.config.page.track_strip_keys)
         for knob in (1, 2, 3, 4):
+            if knob in strip_keys:
+                # Strips pad: two track strips, dirty-checked on quantised
+                # (decayed) levels + read-outs so a steady mix never floods
+                # the USB link.
+                strips, active = _strip_pad_data(self.config, state, knob,
+                                                 time.monotonic())
+                sig = ("strips",
+                       tuple(round(s["vu"] * 24) for s in strips),
+                       tuple(s["db"] for s in strips),
+                       tuple(s["name"] for s in strips),
+                       tuple(s["muted"] for s in strips),
+                       tuple(s["exists"] for s in strips),
+                       active)
+                if self._pad_sigs.get(knob) == sig:
+                    continue
+                self._pad_sigs[knob] = sig
+                image = render_track_strips_face(strips, active)
+                try:
+                    self.device.set_key_image(knob, image)
+                    changed = True
+                except Exception as exc:  # pragma: no cover - hardware
+                    print(f"[display] pad {knob} image failed: {exc}",
+                          flush=True)
+                continue
             if knob in slices:
                 # Spectrum-zone pad: the 1980s LED meter, dirty-checked on
                 # quantised levels so steady audio never floods the USB.

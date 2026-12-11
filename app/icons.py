@@ -443,6 +443,81 @@ def render_spectrum_face(levels: List[float],
     return img
 
 
+# Strips page: two track strips stacked per pad. Each strip is a name +
+# Moss volume read-out row over a horizontal 16-segment LED bar in the
+# spectrum palette; the strip the pad's knob currently drives gets the
+# orange frame.
+_STRIP_SEGMENTS = 16
+_STRIP_DIM = 0.45          # muted-track shade multiplier
+
+
+def render_track_strips_face(strips: List[dict], active: int = 0,
+                             size: Tuple[int, int] = TOUCH_KEY_SIZE
+                             ) -> Image.Image:
+    """Two stacked track strips for one Strips-page pad.
+
+    ``strips``: list of up to two dicts with keys ``name`` (str),
+    ``vu`` (0..1, already decayed), ``db`` (str, e.g. "-5.8 dB"),
+    ``muted`` (bool), ``exists`` (bool). ``active``: which strip's track
+    the pad's knob drives (0/1) - it gets the orange frame.
+    """
+    img = Image.new("RGB", size, BITWIG_BLACK)
+    draw = ImageDraw.Draw(img)
+    w, h = size
+    half = (h - 6) // 2               # 2 px gap between the halves
+    font = _get_font(12)
+    for i in range(2):
+        st = strips[i] if i < len(strips) else {}
+        y0 = 2 + i * (half + 2)
+        y1 = y0 + half
+        x0, x1 = 2, w - 3
+        exists = bool(st.get("exists", True))
+        muted = bool(st.get("muted", False))
+        shade = _STRIP_DIM if muted else 1.0
+        # Frame: the knob-driven strip glows orange, the other stays dim.
+        if i == active:
+            draw.rectangle([x0, y0, x1, y1], outline=BITWIG_ORANGE, width=2)
+        else:
+            draw.rectangle([x0, y0, x1, y1], outline=(58, 58, 66), width=1)
+        # Text row: name left, Moss's dB read-out right.
+        ty = y0 + 9
+        if not exists:
+            name = "—"
+            db = ""
+        else:
+            name = str(st.get("name") or "")
+            db = str(st.get("db") or "")
+        avail = (x1 - x0) - (draw.textlength(db, font=font) if db else 0) - 14
+        if name and draw.textlength(name, font=font) > max(20, avail):
+            while name and draw.textlength(name + "…", font=font) \
+                    > max(20, avail):
+                name = name[:-1]
+            name += "…"
+        if name:
+            draw.text((x0 + 6, ty), name, font=font, fill=(234, 234, 240))
+        if db:
+            draw.text((x1 - 6, ty), db, font=font, anchor="lm",
+                      fill=(255, 140, 60))
+        # LED bar: 16 horizontal segments in the spectrum palette.
+        bar_top, bar_bot = y0 + 18, y1 - 5
+        seg_w = max(4, (w - 12 - (_STRIP_SEGMENTS - 1)) // _STRIP_SEGMENTS)
+        total_w = seg_w * _STRIP_SEGMENTS + (_STRIP_SEGMENTS - 1)
+        bx = x0 + (w - 2 * x0 - total_w) // 2
+        vu = max(0.0, min(1.0, float(st.get("vu") or 0.0)))
+        lit = int(round(vu * _STRIP_SEGMENTS))
+        for s in range(_STRIP_SEGMENTS):
+            r, g, b = _led_color((s + 0.5) / _STRIP_SEGMENTS)
+            if s < lit and exists:
+                fill = (int(r * shade), int(g * shade), int(b * shade))
+            else:
+                fill = (int(r * _LED_DIM * shade),
+                        int(g * _LED_DIM * shade),
+                        int(b * _LED_DIM * shade))
+            sx0 = bx + s * (seg_w + 1)
+            draw.rectangle([sx0, bar_top, sx0 + seg_w, bar_bot], fill=fill)
+    return img
+
+
 def render_dial_face(label: str = "", value: int = 0, max_value: int = 127,
                      text: str = "", size: Tuple[int, int] = TOUCH_KEY_SIZE,
                      dim: bool = False, centered: bool = False) -> Image.Image:
