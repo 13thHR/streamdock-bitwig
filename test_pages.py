@@ -230,11 +230,47 @@ def main() -> int:
                         f"/track/{2 * k}/volume"]
                     and strips.encoders[f"knob_{k}"].press_cycles_ranges
                     for k in (1, 2, 3, 4)))
+    ok &= check("Strips bank keys page by 8 with range labels",
+                all(bm.role == role and bm.mode == "osc"
+                    and bm.osc_address == addr and bm.label == label
+                    for bm, role, addr, label in (
+                        (strips.buttons["key_8"], "bank_prev",
+                         "/track/bank/page/-", "1-8"),
+                        (strips.buttons["key_9"], "bank_next",
+                         "/track/bank/page/+", "9-16")))
+                and strips.swipes["swipe_left"].mode == "none"
+                and strips.swipes["swipe_right"].mode == "none")
     ok &= check("Strips page survives a round-trip",
                 next(p for p in AppConfig.from_dict(
                     config.to_dict()).pages
                      if p.name == "Strips").encoders["knob_2"]
                 .press_cycles_ranges)
+    # A saved pre-bank Strips page (Track keys + range swipes) is
+    # upgraded in place; the upgrade is idempotent.
+    pre_bank = config.to_dict()
+    ps = next(p for p in pre_bank["pages"] if p["name"] == "Strips")
+    for key_id, label, addr in (("key_8", "Track ◀", "/track/-"),
+                                ("key_9", "Track ▶", "/track/+")):
+        ps["buttons"][key_id]["label"] = label
+        ps["buttons"][key_id]["role"] = ""
+        ps["buttons"][key_id]["osc_address"] = addr
+    ps["swipes"]["swipe_left"]["mode"] = "range_prev"
+    ps["swipes"]["swipe_right"]["mode"] = "range_next"
+    upgraded = AppConfig.from_dict(pre_bank)
+    us = next(p for p in upgraded.pages if p.name == "Strips")
+    ok &= check("migration upgrades a pre-bank Strips page",
+                us.buttons["key_8"].role == "bank_prev"
+                and us.buttons["key_8"].osc_address == "/track/bank/page/-"
+                and us.buttons["key_8"].label == "1-8"
+                and us.buttons["key_9"].role == "bank_next"
+                and us.buttons["key_9"].osc_address == "/track/bank/page/+"
+                and us.swipes["swipe_left"].mode == "none"
+                and us.swipes["swipe_right"].mode == "none")
+    twice_s = AppConfig.from_dict(upgraded.to_dict())
+    ok &= check("the Strips upgrade is idempotent",
+                next(p for p in twice_s.pages
+                     if p.name == "Strips").buttons["key_8"].role
+                == "bank_prev")
 
     # --- pages are independent ---
     config.buttons["key_5"].label = "ChangedOnPage1"

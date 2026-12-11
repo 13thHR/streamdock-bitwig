@@ -469,6 +469,9 @@ class MainWindow(QMainWindow):
             self.bridge.state.device_enabled,
             self.bridge.state.custom_subpage,
             tuple(self.bridge.state.action_names),
+            # Strips bank keys: the range numbers change when the track
+            # bank scrolls (Moss position pushes) — re-render the keys.
+            self.bridge.state.bank_range,
         )
         self._update_transport_status()
         if lit != self._last_transport:

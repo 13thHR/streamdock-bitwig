@@ -427,6 +427,18 @@ _MIXER_LCD = [
     ("Mon", 51, "mon", ""), ("", None, "", ""), ("", None, "", ""),
     ("Deck ◀", None, "", ""), ("Deck ▶", None, "", ""),
 ]
+# Strips page: same channel-strip row, but the Track keys become BANK
+# keys — blocks of 8 (/track/bank/page): the left one carries the current
+# bank's range ("1-8"), the right one the next ("9-16"); the bridge keeps
+# the numbers live from Moss's /track/{i}/position pushes. The labels in
+# the spec are just the pre-feedback defaults.
+_STRIPS_LCD = [
+    ("Arm", 54, "arm", ""), ("Solo", 52, "solo", ""),
+    ("Mute", 53, "mute", ""),
+    ("1-8", None, "bank_prev", ""), ("9-16", None, "bank_next", ""),
+    ("Mon", 51, "mon", ""), ("", None, "", ""), ("", None, "", ""),
+    ("Deck ◀", None, "", ""), ("Deck ▶", None, "", ""),
+]
 _PROJECT_LCD = [
     ("Save", 82, "", ""), ("Project ◀", 83, "", ""),
     ("Project ▶", 84, "", ""), ("Engine", 85, "", ""),
@@ -809,9 +821,24 @@ def _make_page(name: str, lcd: list, keys_overrides=None,
         if press_cycles_ranges and em.ranges:
             em.press_cycles_ranges = True
         page.encoders[key_id] = em
+    # Bank keys (Strips page): blocks of 8 tracks. The spec leaves them
+    # mode "none" (no MIDI note); wire them to Moss's bank-page scroll so
+    # translation keeps the pre-set address.
+    for bm in page.buttons.values():
+        if bm.role == "bank_prev":
+            bm.mode = "osc"
+            bm.osc_address = "/track/bank/page/-"
+        elif bm.role == "bank_next":
+            bm.mode = "osc"
+            bm.osc_address = "/track/bank/page/+"
     # Swipes cycle knob ranges; page navigation moved to the Deck keys.
+    # The Strips page has no range-swiping (press toggles the knob's pair
+    # member; the bank keys move the track window), so its swipes are off.
     page.swipes["swipe_left"] = ButtonMap(mode="range_prev", label="Range ◀")
     page.swipes["swipe_right"] = ButtonMap(mode="range_next", label="Range ▶")
+    if track_strip_keys:
+        page.swipes["swipe_left"] = ButtonMap(mode="none", label="")
+        page.swipes["swipe_right"] = ButtonMap(mode="none", label="")
     return page
 
 
@@ -835,7 +862,9 @@ def default_pages() -> List[Page]:
         _make_page("Sends", _MIXER_LCD, spectrum_keys=[3, 4]),
         # Strips: eight channel strips (two per pad) fed by Moss's native
         # /track/{1-8}/vu; each knob toggles between its pair's tracks.
-        _make_page("Strips", _MIXER_LCD, track_strip_keys=[1, 2, 3, 4],
+        # The Track keys are bank keys (blocks of 8) with live range
+        # numbers; swipes are off.
+        _make_page("Strips", _STRIPS_LCD, track_strip_keys=[1, 2, 3, 4],
                    press_cycles_ranges=True),
         _make_page("Project", _PROJECT_LCD, spectrum_keys=[3, 4]),
         _make_page("Custom", _CUSTOM_LCD),
@@ -955,32 +984,72 @@ def _migrate_master_pan(cfg: "AppConfig") -> None:
         pan.range_index = max(0, min(vol.range_index, len(pan.ranges) - 1))
 
 
-def _migrate_strips_page(cfg: "AppConfig") -> None:
-    """Add the Strips page (8 track strips + pair knobs) to saved configs.
+def _upgrade_strips_banks(page: Page) -> None:
+    """Rewrite a pre-bank Strips page: Track keys -> bank keys, swipes off.
 
-    Idempotent (keyed on the page's presence) and gated on the config
-    being page-era (a Mixer page exists): flat pre-pages legacy configs
-    keep their single wrapped page untouched. The page lands after Sends
-    (after Mixer when no Sends page exists), matching ``default_pages``.
-    A Moss-only deck gets the page translated on insertion — the
-    migrations run after ``ensure_moss_translation``, so an untranslated
-    page would carry MIDI modes the bridge bypasses.
+    Saved configs built before the bank-key change carry single-track
+    stepping (/track/-, /track/+) on the Track keys and range-cycling
+    swipes. Identify the keys by their old labels, falling back to the
+    fixed LCD slots (key_8/key_9 on the mixer layout) when a label was
+    customised. Idempotent: the caller gates on the bank roles.
     """
-    if any(p.name == "Strips" for p in cfg.pages):
+    targets = {}
+    for key_id, bm in page.buttons.items():
+        lab = bm.label.strip().lower()
+        if lab == "track ◀":
+            targets[key_id] = ("bank_prev", "/track/bank/page/-", "1-8")
+        elif lab == "track ▶":
+            targets[key_id] = ("bank_next", "/track/bank/page/+", "9-16")
+    if not targets:
+        fallback = (
+            ("key_8", ("bank_prev", "/track/bank/page/-", "1-8")),
+            ("key_9", ("bank_next", "/track/bank/page/+", "9-16")),
+        )
+        for key_id, spec in fallback:
+            bm = page.buttons.get(key_id)
+            if bm is not None and bm.osc_address in ("/track/-", "/track/+"):
+                targets[key_id] = spec
+    for key_id, (role, addr, label) in targets.items():
+        bm = page.buttons[key_id]
+        bm.role = role
+        bm.label = label
+        bm.osc_address = addr
+        bm.mode = "osc"
+    page.swipes["swipe_left"] = ButtonMap(mode="none", label="")
+    page.swipes["swipe_right"] = ButtonMap(mode="none", label="")
+
+
+def _migrate_strips_page(cfg: "AppConfig") -> None:
+    """Add (or upgrade) the Strips page: 8 track strips + pair knobs.
+
+    Idempotent. A missing page is inserted after Sends (after Mixer when
+    no Sends page exists) and gated on the config being page-era (a
+    Mixer page exists): flat pre-pages legacy configs keep their single
+    wrapped page untouched. An existing page predating the bank keys is
+    upgraded in place (Track keys -> bank keys, swipes off). A Moss-only
+    deck gets new pages translated on insertion — the migrations run
+    after ``ensure_moss_translation``, so an untranslated page would
+    carry MIDI modes the bridge bypasses.
+    """
+    page = next((p for p in cfg.pages if p.name == "Strips"), None)
+    if page is not None:
+        if not any(bm.role in ("bank_prev", "bank_next")
+                   for bm in page.buttons.values()):
+            _upgrade_strips_banks(page)
         return
     if not any(p.name == "Mixer" for p in cfg.pages):
         return
-    page = _make_page("Strips", _MIXER_LCD, track_strip_keys=[1, 2, 3, 4],
+    page = _make_page("Strips", _STRIPS_LCD, track_strip_keys=[1, 2, 3, 4],
                       press_cycles_ranges=True)
     if cfg.moss_only:
         _translate_page_to_osc(page)
+    # After Sends when present, after Mixer otherwise.
+    sends = next((i for i, p in enumerate(cfg.pages)
+                  if p.name == "Sends"), None)
     anchor = next((i for i, p in enumerate(cfg.pages)
-                   if p.name in ("Sends", "Mixer")), None)
+                   if p.name == "Mixer"), None)
     if anchor is None:
         cfg.pages.append(page)
     else:
-        # After Sends when present, after Mixer otherwise.
-        sends = next((i for i, p in enumerate(cfg.pages)
-                      if p.name == "Sends"), None)
         cfg.pages.insert((sends if sends is not None else anchor) + 1, page)
 

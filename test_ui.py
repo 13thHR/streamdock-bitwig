@@ -167,6 +167,12 @@ def main() -> int:
     assert vu_display_level(0.8, now - 1.0, now) == 0.0
     mid = vu_display_level(0.8, now - 0.35, now)
     assert 0.0 < mid < 0.8
+    # Bank keys render the live range labels (config label untouched).
+    bridge.state.bank_range = ("9-16", "17-24")
+    assert key_face(config, "key_8", bridge.state) is not None
+    assert key_face(config, "key_9", bridge.state) is not None
+    assert config.buttons["key_8"].label == "1-8"
+    bridge.state.bank_range = ("1-8", "9-16")
     config.set_active_page(0)
     print("  [PASS] strips face renders + VU decays over time")
 

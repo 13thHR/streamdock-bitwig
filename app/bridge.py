@@ -51,10 +51,11 @@ _MIXER_VAL_RE = re.compile(
 # /track/vu 1), names, exists flags, and the absolute-volume form the
 # pair-knob re-seed reads.
 # One branch for all per-track states the Strips page consumes: VU,
-# name, exists, colour — numbered OR selected-mirror form (Moss sends
-# either depending on when the value changed).
+# name, exists, colour, position — numbered OR selected-mirror form
+# (Moss sends either depending on when the value changed). The selected
+# mirror of name/position is handled elsewhere / not slot state.
 _TRACK_STATE_RE = re.compile(
-    r"^/track/([1-8]|selected)/(vu|name|exists|color)$")
+    r"^/track/([1-8]|selected)/(vu|name|exists|color|position)$")
 _TRACK_VOL_NUM_RE = re.compile(r"^/track/([1-8])/volume$")
 _RGB_RE = re.compile(r"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,"
                      r"\s*(\d{1,3})\s*\)$", re.IGNORECASE)
@@ -175,6 +176,15 @@ class FeedbackState:
                             # /track/{i}/color: "rgb(r,g,b)" parsed to a
                             # tuple - the Strips page's name chips wear
                             # Bitwig's real track colours
+    track_positions: Dict[int, int] = field(default_factory=dict)
+                            # /track/{i}/position: each slot's ABSOLUTE
+                            # 0-based track index - /track/{1-8} addresses
+                            # are bank-relative, so this is what tells the
+                            # bridge which block of 8 tracks is in view
+    bank_range: Tuple[str, str] = ("1-8", "9-16")
+                            # (current, next) bank range labels for the
+                            # Strips page's bank keys, recomputed from
+                            # the position/exists pushes
     param_names: Dict[int, str] = field(default_factory=dict)
                             # /device/param/{n}/name: the real parameter
                             # name ("Filt Freq") for the pad labels.
@@ -588,7 +598,7 @@ class Bridge:
         # branch below (it also feeds the channel-strip label).
         m = _TRACK_STATE_RE.match(address)
         if m and args and not (m.group(1) == "selected"
-                               and m.group(2) == "name"):
+                               and m.group(2) in ("name", "position")):
             ident, attr = m.group(1), m.group(2)
             if ident == "selected":
                 if not self.state.track_index:
@@ -608,6 +618,13 @@ class Bridge:
                 self.state.track_names[n] = str(args[0])
             elif attr == "exists":
                 self.state.track_exists[n] = bool(args[0])
+                self._refresh_bank_range()
+            elif attr == "position":
+                try:
+                    self.state.track_positions[n] = int(args[0])
+                except (TypeError, ValueError):
+                    return
+                self._refresh_bank_range()
             else:  # color
                 rgb = _parse_rgb(str(args[0]))
                 if rgb is not None:
@@ -1142,6 +1159,27 @@ class Bridge:
                 em.sim = ""
                 em.osc_address = addr
         self._notify()
+
+    def _refresh_bank_range(self) -> None:
+        """Recompute the Strips bank keys' range labels.
+
+        /track/{1-8} addresses are bank-relative; Moss pushes each
+        slot's ABSOLUTE position (/track/{i}/position, 0-based). The
+        current label spans the existing slots' positions (a partial
+        last bank reads e.g. "17-23"); the next label is the following
+        block of 8. Banks page by 8, so starts stay 8-aligned.
+        """
+        pos = self.state.track_positions
+        if not pos:
+            return
+        existing = [p for n, p in pos.items()
+                    if self.state.track_exists.get(n, True)]
+        if not existing:
+            return
+        start = min(existing) + 1
+        end = max(existing) + 1
+        self.state.bank_range = (f"{start}-{end}",
+                                 f"{start + 8}-{start + 15}")
 
     def _seed_knob_from_track(self, em) -> None:
         """Park a pair knob on its active track's known fader value.

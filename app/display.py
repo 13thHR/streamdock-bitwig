@@ -314,6 +314,14 @@ def key_face(config: AppConfig, key_id: str,
         # page that is live, so the N4 always says where you are. The config
         # label (and thus tile lookup + page modes) is untouched.
         bm = replace(bm, label=config.page.name)
+    elif state is not None and bm.role == "bank_prev":
+        # Strips bank keys: the labels are the live track ranges from
+        # Moss's position pushes (current block on the left key, the
+        # next block on the right) — the config label is just the
+        # pre-feedback default.
+        bm = replace(bm, label=state.bank_range[0])
+    elif state is not None and bm.role == "bank_next":
+        bm = replace(bm, label=state.bank_range[1])
     return round_corners(button_face(bm, key_num, state))
 
 

@@ -335,14 +335,25 @@ tracks** at once. Each strip is a tick ruler beside a vertical gradient
 bar (green at the bottom through yellow to red at the top) over a
 **coloured name chip** — the chip wears the track's real Bitwig colour
 (Moss pushes `/track/{i}/color` as `rgb(r,g,b)`; a palette stands in
-until it arrives). The strip whose track the knob drives gets a **white
-selection triangle**.
+until it arrives). A **white triangle needle** at the strip's left edge
+sits at the track's current volume on the ruler — turn a knob and the
+needle moves with it. The strip whose track the knob drives carries a
+**white selection dot** on its chip.
 
 Each knob owns a **pair** of tracks — knob 1: tracks 1/2, knob 2: 3/4,
 knob 3: 5/6, knob 4: 7/8. **Press** a knob to toggle which member of its
-pair it drives (the triangle follows); **turn** it to move that track's
+pair it drives (the dot follows); **turn** it to move that track's
 volume, and the knob parks on the track's current fader value when you
 switch, so the first turn never jumps.
+
+The **Track ◀ / Track ▶** keys are bank keys on this page: blocks of
+**eight tracks** (`/track/bank/page/-` / `+/+`). Their labels show the
+live track ranges — the current block on the left ("1-8"), the next
+block on the right ("9-16") — kept current from Moss's
+`/track/{i}/position` pushes, so they follow bank scrolls made anywhere
+in Bitwig. A partial last bank reads its real end ("17-23"). Strip
+swiping is off on this page (press toggles the pair; the bank keys move
+the track window).
 
 The VU bars are **Moss-native**: the bridge enables Moss's per-track VU
 notifications (`/track/vu 1`) at startup and on page entry, and Moss
@@ -356,7 +367,8 @@ draws one bar; Moss keeps left/right internally for its own controllers
 but doesn't share them.
 
 Saved configs gain the Strips page automatically on load (inserted after
-Sends, once, idempotently).
+Sends, once, idempotently); configs saved before the bank keys exist are
+upgraded in place.
 
 Install (one time): double-click `spectrum-tap\install-plugin.bat`
 (copies `SpectrumTap.clap` to Bitwig's CLAP folder
