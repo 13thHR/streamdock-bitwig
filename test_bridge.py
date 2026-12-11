@@ -889,6 +889,17 @@ def main() -> int:
     ok &= check("a partial last bank reads its real end",
                 osc_bridge.state.bank_range == ("17-23", "25-32"))
     osc_bridge._handle_osc_message("/track/8/exists", [1])
+    # Master attribute pushes light the Strips page's channel-strip rims.
+    osc_bridge._handle_osc_message("/master/mute", [1])
+    osc_bridge._handle_osc_message("/master/solo", [1])
+    ok &= check("master mute/solo feedback is stored",
+                osc_bridge.state.master_mute is True
+                and osc_bridge.state.master_solo is True)
+    osc_bridge._handle_osc_message("/master/mute", [0])
+    osc_bridge._handle_osc_message("/master/solo", [0])
+    ok &= check("master feedback clears",
+                osc_bridge.state.master_mute is False
+                and osc_bridge.state.master_solo is False)
     # Rotation writes the absolute track address of the active pair member.
     recorder.sent.clear()
     sk1.range_index = 0

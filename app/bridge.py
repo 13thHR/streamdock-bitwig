@@ -57,6 +57,10 @@ _MIXER_VAL_RE = re.compile(
 _TRACK_STATE_RE = re.compile(
     r"^/track/([1-8]|selected)/(vu|name|exists|color|position)$")
 _TRACK_VOL_NUM_RE = re.compile(r"^/track/([1-8])/volume$")
+# Output section (Strips page): master attribute pushes light the
+# Mute/Solo/Arm/Mon rims there (probe-verified: Moss pushes these on
+# change and in the /refresh flush).
+_MASTER_ATTR_RE = re.compile(r"^/master/(mute|solo|recarm|monitor)$")
 _RGB_RE = re.compile(r"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,"
                      r"\s*(\d{1,3})\s*\)$", re.IGNORECASE)
 
@@ -133,6 +137,10 @@ class FeedbackState:
     track_solo: bool = False
     track_recarm: bool = False
     track_monitor: bool = False
+    master_mute: bool = False  # output section (Strips page keys): Moss
+    master_solo: bool = False  # /master/{mute,solo,recarm,monitor} pushes
+    master_recarm: bool = False
+    master_monitor: bool = False
     track_attrs: Dict[Tuple[int, str], bool] = field(default_factory=dict)
                             # Per-track memory of channel-strip pushes
                             # ((idx, attr) -> on): switching tracks
@@ -658,6 +666,15 @@ class Bridge:
             if self.state.track_index:
                 self.state.track_attrs[(self.state.track_index, attr)] = on
             self._set_track_attr(attr, on)
+            return
+        # Output section (Strips page): master attribute pushes.
+        m = _MASTER_ATTR_RE.match(address)
+        if m and args:
+            attr, on = m.group(1), bool(args[0])
+            field = f"master_{attr}"
+            if getattr(self.state, field) != on:
+                setattr(self.state, field, on)
+                self._notify()
             return
         # Moss reports selection changes as /track/{i}/selected {1}; keep the
         # index so knob/Mute/Solo targeting follows the deck's tracked track.

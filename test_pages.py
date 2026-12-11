@@ -240,6 +240,18 @@ def main() -> int:
                          "/track/bank/page/+", "9-16")))
                 and strips.swipes["swipe_left"].mode == "none"
                 and strips.swipes["swipe_right"].mode == "none")
+    ok &= check("Strips channel-strip keys target the master",
+                all(bm.osc_address == f"/master/{attr}"
+                    for bm, attr in (
+                        (strips.buttons["key_5"], "recarm"),   # Arm
+                        (strips.buttons["key_6"], "solo"),     # Solo
+                        (strips.buttons["key_7"], "mute"),     # Mute
+                        (strips.buttons["key_10"], "monitor")))  # Mon
+                and all(bm.mode == "osc"
+                        for bm in (strips.buttons["key_5"],
+                                   strips.buttons["key_6"],
+                                   strips.buttons["key_7"],
+                                   strips.buttons["key_10"])))
     ok &= check("Strips page survives a round-trip",
                 next(p for p in AppConfig.from_dict(
                     config.to_dict()).pages
@@ -254,6 +266,11 @@ def main() -> int:
         ps["buttons"][key_id]["label"] = label
         ps["buttons"][key_id]["role"] = ""
         ps["buttons"][key_id]["osc_address"] = addr
+    for key_id, addr in (("key_5", "/track/selected/recarm"),
+                         ("key_6", "/track/selected/solo"),
+                         ("key_7", "/track/selected/mute"),
+                         ("key_10", "/track/selected/monitor")):
+        ps["buttons"][key_id]["osc_address"] = addr
     ps["swipes"]["swipe_left"]["mode"] = "range_prev"
     ps["swipes"]["swipe_right"]["mode"] = "range_next"
     upgraded = AppConfig.from_dict(pre_bank)
@@ -266,6 +283,11 @@ def main() -> int:
                 and us.buttons["key_9"].osc_address == "/track/bank/page/+"
                 and us.swipes["swipe_left"].mode == "none"
                 and us.swipes["swipe_right"].mode == "none")
+    ok &= check("migration retargets the Strips keys to the master",
+                us.buttons["key_5"].osc_address == "/master/recarm"
+                and us.buttons["key_6"].osc_address == "/master/solo"
+                and us.buttons["key_7"].osc_address == "/master/mute"
+                and us.buttons["key_10"].osc_address == "/master/monitor")
     twice_s = AppConfig.from_dict(upgraded.to_dict())
     ok &= check("the Strips upgrade is idempotent",
                 next(p for p in twice_s.pages

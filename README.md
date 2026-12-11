@@ -346,6 +346,12 @@ pair it drives (the dot follows); **turn** it to move that track's
 volume, and the knob parks on the track's current fader value when you
 switch, so the first turn never jumps.
 
+The **Arm / Solo / Mute / Mon** keys target the **master channel** on
+this page (`/master/recarm`, `/master/solo`, `/master/mute`,
+`/master/monitor`) — the page's knobs own the bank's tracks, so these
+four are the output section. Their rims light from Moss's master
+attribute pushes, so Mute glows while the master is muted.
+
 The **Track ◀ / Track ▶** keys are bank keys on this page: blocks of
 **eight tracks** (`/track/bank/page/-` / `+/+`). Their labels show the
 live track ranges — the current block on the left ("1-8"), the next

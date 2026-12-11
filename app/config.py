@@ -432,6 +432,13 @@ _MIXER_LCD = [
 # bank's range ("1-8"), the right one the next ("9-16"); the bridge keeps
 # the numbers live from Moss's /track/{i}/position pushes. The labels in
 # the spec are just the pre-feedback defaults.
+# Strips page: channel-strip roles -> master OSC attributes. The page's
+# knobs own the bank's tracks; these four keys are the output section.
+# Moss: /master/{attribute} covers every track attribute except sends
+# and track parameters (probe-verified: mute/solo/recarm/monitor push).
+_STRIP_MASTER_ATTRS = {"arm": "recarm", "solo": "solo",
+                       "mute": "mute", "mon": "monitor"}
+
 _STRIPS_LCD = [
     ("Arm", 54, "arm", ""), ("Solo", 52, "solo", ""),
     ("Mute", 53, "mute", ""),
@@ -831,6 +838,14 @@ def _make_page(name: str, lcd: list, keys_overrides=None,
         elif bm.role == "bank_next":
             bm.mode = "osc"
             bm.osc_address = "/track/bank/page/+"
+        elif track_strip_keys:
+            # Strips page: the channel-strip keys target the MASTER (the
+            # output section), not the cursor track — the page's knobs
+            # own the bank's tracks. Translation keeps the pre-set
+            # address (label lookup only fills empty ones).
+            attr = _STRIP_MASTER_ATTRS.get(bm.role)
+            if attr is not None:
+                bm.osc_address = f"/master/{attr}"
     # Swipes cycle knob ranges; page navigation moved to the Deck keys.
     # The Strips page has no range-swiping (press toggles the knob's pair
     # member; the bank keys move the track window), so its swipes are off.
@@ -1019,6 +1034,20 @@ def _upgrade_strips_banks(page: Page) -> None:
     page.swipes["swipe_right"] = ButtonMap(mode="none", label="")
 
 
+def _strips_master_retarget(page: Page) -> None:
+    """Point a Strips page's channel-strip keys at the master.
+
+    Saved configs built before master targeting carry the cursor-track
+    addresses (/track/selected/...); only those are rewritten, so a
+    manually mapped key survives. Idempotent.
+    """
+    for bm in page.buttons.values():
+        attr = _STRIP_MASTER_ATTRS.get(bm.role)
+        if attr is not None and (bm.osc_address or "").startswith(
+                "/track/selected/"):
+            bm.osc_address = f"/master/{attr}"
+
+
 def _migrate_strips_page(cfg: "AppConfig") -> None:
     """Add (or upgrade) the Strips page: 8 track strips + pair knobs.
 
@@ -1036,6 +1065,7 @@ def _migrate_strips_page(cfg: "AppConfig") -> None:
         if not any(bm.role in ("bank_prev", "bank_next")
                    for bm in page.buttons.values()):
             _upgrade_strips_banks(page)
+        _strips_master_retarget(page)
         return
     if not any(p.name == "Mixer" for p in cfg.pages):
         return

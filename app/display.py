@@ -184,13 +184,21 @@ _ROLE_STATE = {
     "device": "device_enabled",
 }
 
+# Strips-page keys target the master (/master/... addresses): their rims
+# light from the master attribute state, not the tracked track's.
+_MASTER_ROLES = {"mute": "master_mute", "solo": "master_solo",
+                 "arm": "master_recarm", "mon": "master_monitor"}
+
 
 def button_face(bm: ButtonMap, key_num: int, state: Optional[FeedbackState] = None):
     """Render one button's face. Returns a PIL.Image."""
     size = TOUCH_KEY_SIZE if 1 <= key_num <= 4 else LCD_KEY_SIZE
     active = False
     if state is not None and bm.role:
-        active = bool(getattr(state, _ROLE_STATE.get(bm.role, ""), False))
+        field = _ROLE_STATE.get(bm.role, "")
+        if (bm.osc_address or "").startswith("/master/"):
+            field = _MASTER_ROLES.get(bm.role, field)
+        active = bool(getattr(state, field, False))
     if bm.role == "deviceinfo":
         # Indicator key: the cursor device name over the current
         # device-param page name.
