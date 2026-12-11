@@ -892,6 +892,19 @@ def main() -> int:
     ok &= check("a partial last bank reads its real end",
                 osc_bridge.state.bank_range == ("17-23", "25-32"))
     osc_bridge._handle_osc_message("/track/8/exists", [1])
+    # Diagnostic trail: bank presses and volume pushes leave a line each
+    # (the after-the-fact debug trail for live Strips sessions).
+    import tempfile
+    from pathlib import Path as _Path
+    with tempfile.TemporaryDirectory() as td:
+        osc_bridge.diag_path = _Path(td) / "diag.log"
+        osc_device.simulate_button(8, True)
+        osc_bridge._handle_osc_message("/track/1/volume", [55])
+        text = osc_bridge.diag_path.read_text(encoding="utf-8")
+        osc_bridge.diag_path = None
+    ok &= check("diagnostic trail logs bank presses + volume pushes",
+                "KEY-OSC /track/bank/page/-" in text
+                and "VOL /track/1/volume 55" in text)
     # Master attribute pushes light the Strips page's channel-strip rims.
     osc_bridge._handle_osc_message("/master/mute", [1])
     osc_bridge._handle_osc_message("/master/solo", [1])

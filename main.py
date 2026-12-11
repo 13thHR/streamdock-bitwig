@@ -173,6 +173,9 @@ def main() -> int:
     device = create_device(prefer_mock=force_mock)
     device.start()
     bridge = Bridge(config, midi, device)
+    # Small always-on trail of Strips events (bank presses, volume pushes,
+    # needle syncs) for after-the-fact debugging; truncated per session.
+    bridge.diag_path = ROOT / "strips_diag.log"
     # The spectrum engine feeds the LED meters on the send-zone pads; it
     # fails safe (silent zeros) when there is no loopback device.
     spectrum = SpectrumEngine(

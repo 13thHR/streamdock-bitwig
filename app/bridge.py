@@ -12,6 +12,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 # /track/{1-8}/{attr} state feedback (Moss send side) for the channel strip.
@@ -246,6 +247,27 @@ class Bridge:
         # Optional SpectrumEngine: the Spectrum Tap plugin's /spectrum/levels
         # feed is routed straight into it (see _handle_osc_message).
         self.spectrum = None
+        # Diagnostic trail: when a path is set, key Strips events (page
+        # changes, bank presses, volume pushes + needle syncs, knob
+        # presses) append one line each. Truncated on attach, capped —
+        # a live session stays debuggable after the fact.
+        self.diag_path: Optional[Path] = None
+        self._diag_lock = threading.Lock()
+
+    def _diag(self, event: str) -> None:
+        """Append one timestamped line to the diagnostic log (if set)."""
+        if self.diag_path is None:
+            return
+        line = f"{time.strftime('%H:%M:%S')} {event}\n"
+        try:
+            with self._diag_lock:
+                if self.diag_path.exists() and \
+                        self.diag_path.stat().st_size > 256 * 1024:
+                    self.diag_path.write_text("", encoding="utf-8")
+                with open(self.diag_path, "a", encoding="utf-8") as fh:
+                    fh.write(line)
+        except OSError:
+            pass
 
     def attach(self) -> None:
         if self._attached:
@@ -253,6 +275,14 @@ class Bridge:
         self.device.on_event = self._handle_event
         self.midi.on_feedback = self._handle_feedback
         self._attached = True
+        # Fresh diagnostic session: truncate the trail, log the link.
+        if self.diag_path is not None:
+            try:
+                self.diag_path.write_text("", encoding="utf-8")
+            except OSError:
+                pass
+        self._diag(f"ATTACH listen={self.config.osc_listen_port} "
+                   f"moss={self.config.osc_host}:{self.config.osc_port}")
         # Moss link: listen for the extension's state feedback.
         if self.config.osc_listen_port > 0:
             self.osc_listener = OscListener(
@@ -577,22 +607,32 @@ class Bridge:
             # Remember fader positions for the Strips page: the pair knobs
             # park on the tracked value when they switch members.
             vm = _TRACK_VOL_NUM_RE.match(canon)
-            if vm is not None and address.endswith("/volume"):
+            diag_vol = vm is not None and address.endswith("/volume")
+            if diag_vol:
                 self.state.track_vols[int(vm.group(1))] = val
             if self._mixer_last_write.get(canon) == val:
+                if diag_vol:
+                    self._diag(f"VOL {address} {val}: guard-blocked "
+                               "(matches the last write)")
                 return
             top = max(1, self.config.osc_max_value - 1)
             pos = max(0, min(127, round(val / top * 127)))
             synced = False
-            for em in self.config.encoders.values():
+            hits = []
+            for kid, em in self.config.encoders.items():
                 rng = em.current_range()
                 addr = rng.osc_address if rng is not None and rng.osc_address \
                     else em.osc_address
                 if not addr or self._resolve_track_address(addr) != canon:
                     continue
                 if em.value != pos:
+                    hits.append(f"{kid} {em.value}->{pos}")
                     em.value = pos
                     synced = True
+            if diag_vol:
+                self._diag(f"VOL {address} {val}: "
+                           + (", ".join(hits) if hits
+                              else "no knob on this address"))
             if synced:
                 self._notify()
             return
@@ -779,6 +819,8 @@ class Bridge:
         if bm.mode == "osc":
             # OSC control (e.g. DrivenByMoss): fire on the press edge.
             if ev.state == 1 and bm.osc_address:
+                self._diag(f"KEY-OSC {bm.osc_address} "
+                           f"followup={list(bm.osc_followup)}")
                 address = bm.osc_address
                 args = () if bm.osc_arg is None else (bm.osc_arg,)
                 address, args = self._encode_osc(address, args)
@@ -911,6 +953,8 @@ class Bridge:
                 elif _MIXER_VAL_RE.match(resolved) is not None:
                     # Same guard for the mixer volume/pan needles.
                     self._mixer_last_write[resolved] = scaled
+                    if resolved.endswith("/volume"):
+                        self._diag(f"VOL-WRITE {resolved} {scaled}")
                 if delayed_write:
                     timer = threading.Timer(
                         _SEND_WAKE_DELAY, self.osc.send,
@@ -944,6 +988,8 @@ class Bridge:
             # track's known fader value so the first turn doesn't jump.
             em.cycle_range()
             self._seed_knob_from_track(em)
+            self._diag(f"KNOB-PRESS knob_{ev.knob} -> range "
+                       f"{em.range_index} parked at {em.value}")
             self._notify()
             return
         n = self._switch_param_of(em)
@@ -1195,8 +1241,10 @@ class Bridge:
             return
         start = min(existing) + 1
         end = max(existing) + 1
-        self.state.bank_range = (f"{start}-{end}",
-                                 f"{start + 8}-{start + 15}")
+        new_range = (f"{start}-{end}", f"{start + 8}-{start + 15}")
+        if new_range != self.state.bank_range:
+            self._diag(f"BANK-RANGE {self.state.bank_range} -> {new_range}")
+        self.state.bank_range = new_range
 
     def _seed_knob_from_track(self, em) -> None:
         """Park a pair knob on its active track's known fader value.
@@ -1225,7 +1273,9 @@ class Bridge:
         them) and park every pair knob on its track's fader value.
         """
         if page_name != "Strips":
+            self._diag(f"PAGE {page_name}")
             return
+        self._diag(f"PAGE {page_name} (VU enable + knob parks)")
         self.osc.send(self.config.osc_host, self.config.osc_port,
                       "/track/vu", 1)
         for em in self.config.page.encoders.values():
