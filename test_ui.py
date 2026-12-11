@@ -147,6 +147,16 @@ def main() -> int:
     assert strips[0]["color"] == (255, 97, 12)
     assert strips[0]["track"] == 1 and strips[1]["track"] == 2
     assert active == 0
+    # Needle volumes: the knob-driven strip shows the live knob position,
+    # the pair's other track shows its last known fader (None until Moss
+    # pushes one).
+    knob1 = config.encoders["knob_1"]
+    assert strips[0]["volume"] == knob1.value / 127.0
+    assert strips[1]["volume"] is None
+    bridge.state.track_vols[2] = 100
+    strips2, _ = _strip_pad_data(config, bridge.state, 1,
+                                 _time.monotonic())
+    assert abs(strips2[1]["volume"] - 100 / 127.0) < 1e-9
     img = render_track_strips_face(strips, active)
     assert img.size == TOUCH_KEY_SIZE
     face = key_face(config, "key_1", bridge.state)

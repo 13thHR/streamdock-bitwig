@@ -444,10 +444,12 @@ def render_spectrum_face(levels: List[float],
 
 
 # Strips page: two track strips per pad, drawn in the classic VU style:
-# a tick ruler, one or two vertical gradient bars (left/right signal),
-# and a coloured name chip at the bottom (Bitwig's track colour when
-# Moss has pushed it, else a palette cycle). The strip whose track the
-# pad's knob drives gets a white selection triangle.
+# a tick ruler, a vertical gradient bar (the track's VU level), a
+# coloured name chip at the bottom (Bitwig's track colour when Moss has
+# pushed it, else a palette cycle), a WHITE SELECTION DOT on the chip of
+# the track the pad's knob drives, and a white TRIANGLE NEEDLE at the
+# left whose height is the track's volume — it moves live while the knob
+# turns, so rotation is visible on the pad.
 _VU_GRADIENT = (
     (0.00, (24, 228, 96)),     # green (bottom)
     (0.50, (170, 226, 40)),    # yellow-green
@@ -482,10 +484,12 @@ def render_track_strips_face(strips: List[dict], active: int = 0,
     """Two VU-style track strips side by side on one Strips-page pad.
 
     ``strips``: list of up to two dicts with keys ``name`` (str),
-    ``levels`` (list of 0..1, already decayed — one per signal channel),
-    ``color`` (rgb tuple or None), ``muted`` (bool), ``exists`` (bool).
-    ``active``: which strip's track the pad's knob drives (0/1) — it gets
-    the white selection triangle.
+    ``levels`` (list of 0..1 VU, already decayed), ``volume`` (0..1 fader
+    position for the needle, None = unknown -> no needle), ``color``
+    (rgb tuple or None), ``muted`` (bool), ``exists`` (bool).
+    ``active``: which strip's track the pad's knob drives (0/1) — its
+    chip carries the white selection dot. The triangle needle's height
+    is the track's volume on every strip.
     """
     img = Image.new("RGB", size, (28, 28, 30))
     draw = ImageDraw.Draw(img)
@@ -503,20 +507,15 @@ def render_track_strips_face(strips: List[dict], active: int = 0,
         levels = [max(0.0, min(1.0, float(v)))
                   for v in (st.get("levels") or [0.0])]
         n_bars = min(2, max(1, len(levels)))
-        # --- geometry: triangle | ruler | bars ---
-        tri_x = sx + 2
-        ruler_x = sx + 11
-        bar_area_x = sx + 19
-        bar_area_w = half_w - 19 - 3
+        # --- geometry: needle | ruler | bars ---
+        needle_x = sx + 3
+        ruler_x = sx + 13
+        bar_area_x = sx + 22
+        bar_area_w = half_w - 22 - 3
         gap = 3
         bar_w = min(34, (bar_area_w - (n_bars - 1) * gap) // n_bars)
         group_w = n_bars * bar_w + (n_bars - 1) * gap
         bars_x = bar_area_x + (bar_area_w - group_w) // 2
-        # --- selection triangle (the knob-driven strip) ---
-        if i == active:
-            ty = (bar_top + chip_top) // 2
-            draw.polygon([(tri_x, ty - 5), (tri_x, ty + 5),
-                          (tri_x + 8, ty)], fill=(255, 255, 255))
         # --- tick ruler ---
         tick_col = (200, 200, 205)
         y = bar_top
@@ -528,6 +527,15 @@ def render_track_strips_face(strips: List[dict], active: int = 0,
             draw.rectangle([ruler_x, y, ruler_x + tw, y + 1], fill=tc)
             y += 4
             major += 1
+        # --- volume needle: white triangle at the fader height ---
+        vol = st.get("volume")
+        if vol is not None:
+            vol = max(0.0, min(1.0, float(vol)))
+            ny = int(round(chip_top - 2 - vol * bar_h))
+            ny = max(bar_top + 4, min(chip_top - 6, ny))
+            draw.polygon([(needle_x, ny - 4), (needle_x, ny + 4),
+                          (needle_x + 7, ny)],
+                         fill=(255, 255, 255))
         # --- gradient bars, filled bottom-up ---
         for b in range(n_bars):
             bx = bars_x + b * (bar_w + gap)
@@ -540,7 +548,7 @@ def render_track_strips_face(strips: List[dict], active: int = 0,
                 draw.rectangle([bx, y1, bx + bar_w - 1, y1],
                                fill=(int(r * shade), int(g * shade),
                                      int(bl * shade)))
-        # --- name chip ---
+        # --- name chip + selection dot ---
         color = st.get("color")
         if not color:
             # Stable per-track fallback: track 1 -> palette[0], etc.
@@ -553,13 +561,18 @@ def render_track_strips_face(strips: List[dict], active: int = 0,
                                 chip_top + _STRIP_CHIP_H],
                                radius=4, fill=chip)
         name = "—" if not exists else str(st.get("name") or "")
+        dot_x = sx + 8
+        chip_mid = chip_top + _STRIP_CHIP_H // 2
+        if i == active:
+            # The knob-driven track: white selection dot on the chip.
+            draw.ellipse([dot_x - 3, chip_mid - 3, dot_x + 3, chip_mid + 3],
+                         fill=(255, 255, 255))
         if name:
             while (name and draw.textlength(name, font=font)
-                   > half_w - 8):
+                   > half_w - 20):
                 name = name[:-2] + "…" if len(name) > 2 else ""
             if name:
-                draw.text((sx + half_w // 2,
-                           chip_top + _STRIP_CHIP_H // 2),
+                draw.text((sx + half_w // 2 + 3, chip_mid),
                           name, font=font, fill=(16, 16, 20),
                           anchor="mm")
     return img
