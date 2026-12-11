@@ -238,6 +238,14 @@ class AppConfig:
     # 1); empty / missing entries fall back to "Action N".
     custom_action_names: List[str] = field(default_factory=list)
 
+    # Spectrum source: substring of a capture device's name (matched
+    # case-insensitively among input-capable devices, e.g. "Mix 3/4").
+    # Empty = auto: follow the WASAPI loopback of the system default
+    # output device. Point this at the input that carries Bitwig's audio
+    # when Bitwig renders outside the Windows audio engine (ASIO), where
+    # the loopback sees nothing.
+    spectrum_device: str = ""
+
     # Page mappings as they existed before moss-only translation. Populated
     # when translating MIDI -> OSC and saved under "midi_pages" so the
     # toggle is lossless across restarts.
@@ -291,6 +299,7 @@ class AppConfig:
             "osc_max_value": self.osc_max_value,
             "moss_only": self.moss_only,
             "custom_action_names": self.custom_action_names,
+            "spectrum_device": self.spectrum_device,
             "pages": [p.to_dict() for p in self.pages],
         }
         if self._midi_pages is not None:
@@ -310,6 +319,7 @@ class AppConfig:
         cfg.moss_only = bool(data.get("moss_only", True))
         cfg.custom_action_names = [
             str(s) for s in data.get("custom_action_names", [])]
+        cfg.spectrum_device = str(data.get("spectrum_device", ""))
         if "pages" in data:
             cfg.pages = [Page.from_dict(p) for p in data.get("pages", [])]
             cfg.active_page = int(data.get("active_page", 0))

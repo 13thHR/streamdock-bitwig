@@ -175,7 +175,8 @@ def main() -> int:
     bridge = Bridge(config, midi, device)
     # The spectrum engine feeds the LED meters on the send-zone pads; it
     # fails safe (silent zeros) when there is no loopback device.
-    spectrum = SpectrumEngine()
+    spectrum = SpectrumEngine(
+        device_pin=getattr(config, "spectrum_device", ""))
     spectrum.start()
     display = DisplayController(device, config, spectrum=spectrum)
 

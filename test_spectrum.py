@@ -63,6 +63,21 @@ def main() -> int:
     ok &= check("bass band stays quieter than the tone band",
                 levels[0] < levels[tone_band])
 
+    # Calibration regression: the band level must be a time-domain RMS
+    # (Parseval-normalised summed power), NOT a mean over FFT bins - the
+    # mean scaled with band width and window length and pegged every band
+    # at full on any real signal. A quiet (-20 dBFS) tone must light ONLY
+    # its own band (~0.85 after the gamma), distant bands near zero.
+    quiet = (0.1 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+    eng2b = _engine()
+    for _ in range(12):
+        eng2b._analyse(quiet)
+    ql = eng2b.levels
+    ok &= check("quiet tone lights its own band (~0.85 expected)",
+                0.4 < ql[tone_band] <= 1.0)
+    ok &= check("quiet tone leaves distant bands dark",
+                ql[0] < 0.1 and ql[BAND_COUNT - 1] < 0.1)
+
     before = levels[tone_band]
     eng2._decay()
     ok &= check("decay walks the meters down", eng2.levels[tone_band] < before)
@@ -92,6 +107,94 @@ def main() -> int:
     img_p = render_spectrum_face([0.2] * 3, peaks=[0.9] * 3)
     ok &= check("peak tick draws white",
                 (255, 255, 255) in _rgb(img_p))
+
+    # Regression: the PortAudio format constants live on the pyaudiowpatch
+    # MODULE, not the PyAudio instance. Reading them off the instance made
+    # the loopback open fail with AttributeError (silently - the fail-safe
+    # kept the app alive) and left every meter dark.
+    try:
+        import pyaudiowpatch as pamod
+
+        class _FakePA:
+            def get_default_wasapi_loopback(self):
+                return {"index": 0, "name": "fake loopback",
+                        "defaultSampleRate": 44100.0, "maxInputChannels": 2}
+
+            def open(self, **kw):
+                assert kw["format"] == pamod.paFloat32, "wrong format constant"
+                return object()
+
+        eng4 = SpectrumEngine()
+        eng4._pa_module = pamod
+        eng4._pa = _FakePA()
+        eng4._open_stream()
+        ok &= check("loopback open uses module format constants",
+                    eng4._stream is not None and eng4._dtype == "float32")
+    except Exception as exc:
+        ok &= check(f"loopback open uses module format constants ({exc!r})",
+                    False)
+
+    # Regression 2: the callback must de-interleave stereo down to mono -
+    # the analyser FFTs one channel-mixed signal, never raw interleaved
+    # samples (FFT-ing interleaved data turned every band into garbage).
+    try:
+        class _Mod:
+            paContinue = 0
+        eng5 = SpectrumEngine()
+        eng5._np = np
+        eng5._dtype = "float32"
+        eng5._channels = 2
+        eng5._pa_module = _Mod()
+        tt = np.arange(1024) / 44100.0
+        mono = (0.5 * np.sin(2 * np.pi * 1000 * tt)).astype(np.float32)
+        interleaved = np.tile(mono.reshape(-1, 1), (1, 2)).ravel()
+        eng5._callback(interleaved.tobytes(), 1024, {}, 0)
+        got = eng5._chunks[0]
+        ok &= check("callback de-interleaves stereo to mono",
+                    got.size == 1024
+                    and np.allclose(got, mono, atol=1e-5))
+    except Exception as exc:
+        ok &= check(f"callback de-interleaves stereo to mono ({exc!r})",
+                    False)
+
+    # Pinned source: spectrum_device matches an input device by name
+    # (case-insensitive); empty falls back to the default loopback.
+    try:
+        class _FakePA:
+            def get_device_count(self):
+                return 2
+
+            def get_device_info_by_index(self, i):
+                if i == 0:
+                    return {"index": 0, "name": "Microphone (Realtek)",
+                            "maxInputChannels": 2, "maxOutputChannels": 0,
+                            "defaultSampleRate": 48000.0}
+                return {"index": 1, "name": "Mix 3/4 (Minifuse 2)",
+                        "maxInputChannels": 2, "maxOutputChannels": 0,
+                        "defaultSampleRate": 44100.0}
+
+            def get_default_wasapi_loopback(self):
+                return {"index": 9,
+                        "name": "Main 1/2 (Minifuse 2) [Loopback]",
+                        "maxInputChannels": 2, "defaultSampleRate": 44100.0}
+
+        eng6 = SpectrumEngine(device_pin="mix 3/4")
+        eng6._pa = _FakePA()
+        ok &= check("pinned source matches an input device by name",
+                    eng6._resolve_device()["name"] == "Mix 3/4 (Minifuse 2)")
+        eng7 = SpectrumEngine()
+        eng7._pa = _FakePA()
+        ok &= check("no pin -> default output loopback",
+                    "[Loopback]" in eng7._resolve_device()["name"])
+        eng8 = SpectrumEngine(device_pin="does not exist")
+        eng8._pa = _FakePA()
+        try:
+            eng8._resolve_device()
+            ok &= check("missing pin raises (engine retries)", False)
+        except RuntimeError:
+            ok &= check("missing pin raises (engine retries)", True)
+    except Exception as exc:
+        ok &= check(f"pinned source resolution ({exc!r})", False)
 
     # Live path: must never raise, on any machine (fails safe without a
     # loopback device; silent while the endpoint renders nothing).

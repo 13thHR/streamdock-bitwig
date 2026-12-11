@@ -191,6 +191,7 @@ def main() -> int:
 
     # --- serialisation round-trip keeps pages + active page ---
     config.set_active_page(1)
+    config.spectrum_device = "Mix 3/4"
     restored = AppConfig.from_dict(config.to_dict())
     ok &= check("round-trip keeps page count",
                 len(restored.pages) == len(config.pages))
@@ -198,6 +199,8 @@ def main() -> int:
                 restored.osc_port == config.osc_port
                 and restored.osc_listen_port == config.osc_listen_port
                 and restored.osc_max_value == config.osc_max_value)
+    ok &= check("round-trip keeps spectrum_device",
+                restored.spectrum_device == "Mix 3/4")
     ok &= check("round-trip keeps active page", restored.active_page == 1)
     ok &= check("round-trip keeps mappings",
                 restored.pages[1].buttons["key_5"].label == "Arm")
