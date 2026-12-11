@@ -46,6 +46,9 @@ _PARAM_STR_RE = re.compile(r"/device/param/([1-8])/valueStr$")
 # follow manual moves in Bitwig. Sends have their own state path above.
 _MIXER_VAL_RE = re.compile(
     r"^(?:/track/(?:selected|[1-8])|/master)/(?:volume|pan)$")
+# Master fader read-out ("-5.8 dB", "+0.0 dB"): the linear gain it implies
+# corrects the Spectrum Tap levels for Bitwig's post-chain master volume.
+_MASTER_DB_RE = re.compile(r"^([+-]?\d+(?:\.\d+)?)\s*dB$", re.IGNORECASE)
 # Moss formats switch-type params (Keytrack, Stereo, ...) with boolean
 # words; a slot whose valueStr is one of these is a 2-state toggle: the
 # pad draws a switch and rotation/press set it absolutely.
@@ -313,6 +316,27 @@ class Bridge:
         if _PARAM_UNKNOWN_RE.match(vs):
             self.state.param_centered[n] = True
 
+    def _master_fader_gain(self) -> float:
+        """Linear gain of Bitwig's master fader, from Moss's read-out.
+
+        The Spectrum Tap plugin meters the master chain *before* the
+        volume fader (Bitwig applies it after the device chain), so a
+        fader move would otherwise leave the meters untouched. Moss
+        pushes ``/master/volumeStr`` (e.g. "-5.8 dB") on every change;
+        the linear gain 10^(dB/20) rescales the plugin's band levels so
+        the pads read like a post-fader meter. An unknown read-out (never
+        pushed yet) means Bitwig's default 0 dB: unity gain.
+        """
+        text = (self.state.strs.get("/master/volumeStr") or "").strip()
+        if not text:
+            return 1.0
+        if text.lower().startswith("-inf"):
+            return 0.0   # fader down: nothing reaches the output
+        m = _MASTER_DB_RE.match(text)
+        if m is None:
+            return 1.0
+        return 10.0 ** (float(m.group(1)) / 20.0)
+
     def _handle_osc_message(self, address: str, args) -> None:
         """Apply Moss's sent transport state to the feedback state."""
         if self.on_osc_in is not None:
@@ -321,11 +345,19 @@ class Bridge:
             except Exception:
                 pass
         # Spectrum Tap plugin (inside Bitwig's master): 16 band levels
-        # 0..1 for the LED meters. No redraw here — the spectrum timer
+        # 0..1 for the LED meters. The plugin taps the master chain
+        # BEFORE Bitwig applies the master volume (the fader sits after
+        # the device chain), so the levels are rescaled by the fader's
+        # linear gain from Moss's read-out — the meters then behave like
+        # a true post-fader meter. No redraw here — the spectrum timer
         # pushes the pads on its own cadence.
         if address == "/spectrum/levels":
             if self.spectrum is not None:
-                self.spectrum.feed_external(list(args))
+                gain = self._master_fader_gain()
+                if gain == 1.0:
+                    self.spectrum.feed_external(list(args))
+                else:
+                    self.spectrum.feed_external([v * gain for v in args])
             return
         # Formatted feedback ("volumeStr" etc.) feeds the pad read-outs;
         # stored under the received address, looked up with the

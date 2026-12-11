@@ -814,6 +814,21 @@ def main() -> int:
     osc_bridge._handle_osc_message("/spectrum/levels", [0.5] * 16)
     ok &= check("plugin feed routes into the spectrum engine",
                 fake_spec.fed == [[0.5] * 16])
+    # The plugin taps BEFORE Bitwig's master fader: the bridge rescales the
+    # levels by the fader's linear gain from Moss's volumeStr read-out.
+    osc_bridge._handle_osc_message("/master/volumeStr", ["-20.0 dB"])
+    osc_bridge._handle_osc_message("/spectrum/levels", [0.8, 0.4] + [0.0] * 14)
+    ok &= check("plugin levels follow the master fader gain (x0.1)",
+                abs(fake_spec.fed[-1][0] - 0.08) < 1e-9
+                and abs(fake_spec.fed[-1][1] - 0.04) < 1e-9)
+    osc_bridge._handle_osc_message("/master/volumeStr", ["-inf dB"])
+    osc_bridge._handle_osc_message("/spectrum/levels", [0.5] * 16)
+    ok &= check("fader at -inf zeroes the feed",
+                fake_spec.fed[-1] == [0.0] * 16)
+    osc_bridge.state.strs.pop("/master/volumeStr", None)
+    osc_bridge._handle_osc_message("/spectrum/levels", [0.5] * 16)
+    ok &= check("no fader read-out yet -> unity gain",
+                fake_spec.fed[-1] == [0.5] * 16)
     osc_bridge.spectrum = None
 
     # --- Navigation knob banks: Layout Mix/Mixer -> mixer, Arrange -> arranger.

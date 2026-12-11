@@ -319,6 +319,12 @@ which bypasses the Windows audio engine — a WASAPI loopback capture
 outside Bitwig can never see it. The tap lives where the audio lives, so
 the meters follow whatever device Bitwig uses.
 
+The plugin taps the master chain *before* Bitwig applies the master
+volume (the fader sits after the device chain), so the bridge rescales
+the incoming levels by the fader's linear gain — read from Moss's
+`/master/volumeStr` — and the meters behave like a true post-fader
+meter: pull the master fader down and the spectrum follows it down.
+
 Install (one time): double-click `spectrum-tap\install-plugin.bat`
 (copies `SpectrumTap.clap` to Bitwig's CLAP folder
 `C:\Program Files\Common Files\CLAP`; or add the folder to Bitwig's
