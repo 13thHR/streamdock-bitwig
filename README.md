@@ -28,9 +28,9 @@ Auriteq Flow ─USB HID─▶ [Bridge App] ─▶ DrivenByMoss (Bitwig) ──�
 - **DrivenByMoss OSC link** — the deck speaks the Moss OSC protocol directly
   over UDP: no controller script, no virtual MIDI ports.
 - **Pages** — switch the whole deck layout (LCD keys, touch keys, encoders,
-  swipes) between **nine pages**: Transport, Track, Device, Clips, Editing,
-  Navigation, Mixer, Project and Custom. The **Deck ◀ / Deck ▶** keys (top
-  row, right) switch pages on every layout; the app also has page tabs.
+  swipes) between **ten pages**: Transport, Track, Device, Clips, Editing,
+  Navigation, Mixer, Sends, Project and Custom. The **Deck ◀ / Deck ▶** keys
+  (top row, right) switch pages on every layout; the app also has page tabs.
 - **Custom page with Moss actions** — the 20 DrivenByMoss assignable actions
   (`/action/{1-20}`) spread over four subpages of six keys; **Bank ▲/▼**
   cycles the subpages on the deck (the numbered boxes in the app do the
@@ -158,7 +158,7 @@ The deck layout is split into **pages** — each page is a complete set of
 mappings for the 10 LCD keys, 4 touch keys, 4 encoders and the swipe gesture.
 Switching pages re-labels the LCD keys and changes what every control sends.
 
-Nine pages ship by default. Every assigned control sends its OSC address —
+Ten pages ship by default. Every assigned control sends its OSC address —
 or, on the arranger knobs, simulates a Bitwig keyboard / mouse shortcut.
 
 | Page | Notable keys |
@@ -170,8 +170,13 @@ or, on the arranger knobs, simulates a Bitwig keyboard / mouse shortcut.
 | **Editing** | Auto Write, Auto Editor (types `a`), Note Editor, Undo / Redo, Quantize; knobs = arranger zoom / scroll |
 | **Navigation** | Layout / Mixer / editor shortcuts; knobs = arranger zoom / scroll |
 | **Mixer** | Arm, Solo, Mute, Track ◀/▶ + Mon |
+| **Sends** | Send 1 / Send 2 knobs; the pads the sends freed draw the LED spectrum |
 | **Project** | Save, Project ◀/▶, Engine |
 | **Custom** | six Moss actions per subpage; Bank ▲/▼ cycles 1-6 / 7-12 / 13-18 / 19-20 |
+
+The pads the sends freed on the mixer-family pages (Transport / Track /
+Mixer / Project: knobs 3–4, Clips: knobs 2–3) draw a 16-band LED spectrum
+meter fed from the main output — eye candy, the knobs there are inert.
 
 **Switching pages**
 
@@ -284,7 +289,7 @@ same dials serve arranger *and* mixer work:
 
 | Press | Bank loaded | The knobs then do |
 |-------|-------------|-------------------|
-| **Layout Mix** or **Mixer** | Mixer | Track Volume / Track Pan / Send 1 / Send 2 (OSC) |
+| **Layout Mix** or **Mixer** | Mixer | Track Volume / Track Pan / Master Volume / Crossfade (OSC) |
 | **Layout Arrange** | Arranger | Zoom / Vert Scroll / Resize Tracks / Horiz Scroll (sim) |
 
 The pads always show the active bank's labels. Each trigger key **also keeps
@@ -298,7 +303,9 @@ used. The banks live in `config.py` (`_PAGE_KNOB_BANKS`).
 Mappings, labels, colours, pages and port choices live in `config/config.json`
 (plain JSON — safe to edit or back up). Delete it to reset to the starter
 pages. Older single-page configs are migrated automatically on load; the
-pre-migration file is kept as `config/config.json.bak`.
+pre-migration file is kept as `config/config.json.bak`. Configs saved before
+the Sends page existed are restructured once on load: Send 1 / Send 2 move to
+the new page (only the send ranges are stripped — everything else stays).
 
 ## Troubleshooting
 

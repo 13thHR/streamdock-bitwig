@@ -67,6 +67,8 @@ def main() -> int:
     eng2._decay()
     ok &= check("decay walks the meters down", eng2.levels[tone_band] < before)
 
+    ok &= check("slices split 16 bands across 2 pads (8/8) - the shipped zone",
+                _spectrum_slices([3, 4]) == {3: (0, 8), 4: (8, 16)})
     ok &= check("slices split 16 bands across 3 pads (6/5/5)",
                 _spectrum_slices([2, 3, 4])
                 == {2: (0, 6), 3: (6, 11), 4: (11, 16)})

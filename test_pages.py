@@ -73,19 +73,34 @@ def main() -> int:
 
     # --- Sends page + spectrum zone ---
     sends = next(p for p in config.pages if p.name == "Sends")
-    ok &= check("Sends page: Send 1, Send 2, Pan, Master",
+    ok &= check("Sends page carries just Send 1 + Send 2",
                 [[r.osc_address for r in sends.encoders[f"knob_{k}"].ranges]
-                 for k in (1, 2, 3, 4)]
+                 for k in (1, 2)]
                 == [["/track/selected/send/1/volume"],
-                    ["/track/selected/send/2/volume"],
-                    ["/track/selected/pan"],
-                    ["/master/volume"]])
-    ok &= check("mixer-family pages zone knobs 2-4",
-                all(p.spectrum_keys == [2, 3, 4] for p in config.pages
+                    ["/track/selected/send/2/volume"]]
+                and not sends.encoders["knob_3"].ranges
+                and not sends.encoders["knob_4"].ranges)
+    ok &= check("mixer-family pages zone the freed knobs 3-4",
+                all(p.spectrum_keys == [3, 4] for p in config.pages
                     if p.name in ("Transport", "Track", "Mixer", "Project")))
-    ok &= check("Clips zones knobs 1-3",
+    ok &= check("zone knobs are inert",
+                all(p.encoders[f"knob_{k}"].mode == "none"
+                    for p in config.pages for k in p.spectrum_keys))
+    ok &= check("Track Pan stays on knob 2 of the mixer pages",
+                all([r.osc_address for r in p.encoders["knob_2"].ranges]
+                    == ["/track/selected/pan"]
+                    for p in config.pages
+                    if p.name in ("Transport", "Track", "Mixer", "Project")))
+    ok &= check("Clips zones the freed knobs 2-3, Crossfade stays",
                 next(p for p in config.pages
-                     if p.name == "Clips").spectrum_keys == [1, 2, 3])
+                     if p.name == "Clips").spectrum_keys == [2, 3]
+                and [r.osc_address
+                     for r in next(p for p in config.pages
+                                   if p.name == "Clips"
+                                   ).encoders["knob_1"].ranges]
+                == ["/crossfade"])
+    ok &= check("Sends page continues the spectrum on knobs 3-4",
+                sends.spectrum_keys == [3, 4])
     ok &= check("no send ranges left outside the Sends page",
                 not any("/send/" in (r.osc_address or "")
                         for p in config.pages if p.name != "Sends"
@@ -114,17 +129,40 @@ def main() -> int:
     mix["encoders"]["knob_4"]["ranges"] = [
         {"label": "Send 2", "osc_address": "/track/selected/send/2/volume",
          "cc": None}]
+    clips = next(p for p in legacy["pages"] if p["name"] == "Clips")
+    clips["encoders"]["knob_1"]["ranges"] = [
+        {"label": "Crossfade", "osc_address": "/crossfade", "cc": None},
+        {"label": "Send 1", "osc_address": "/track/selected/send/1/volume",
+         "cc": None}]
+    clips["encoders"]["knob_2"]["ranges"] = [
+        {"label": "Send 1", "osc_address": "/track/selected/send/1/volume",
+         "cc": None},
+        {"label": "Send 2", "osc_address": "/track/selected/send/2/volume",
+         "cc": None}]
+    clips["encoders"]["knob_3"]["ranges"] = [
+        {"label": "Send 2", "osc_address": "/track/selected/send/2/volume",
+         "cc": None}]
     migrated = AppConfig.from_dict(legacy)
     ok &= check("migration re-inserts Sends after Mixer",
                 [p.name for p in migrated.pages]
                 == ["Transport", "Track", "Device", "Clips", "Editing",
                     "Navigation", "Mixer", "Sends", "Project", "Custom"])
     mmix = next(p for p in migrated.pages if p.name == "Mixer")
-    ok &= check("migration zones the old send knobs (inert, no ranges)",
-                mmix.spectrum_keys == [2, 3, 4]
+    ok &= check("migration zones only the fully-freed knobs (3-4)",
+                mmix.spectrum_keys == [3, 4]
                 and all(mmix.encoders[f"knob_{k}"].mode == "none"
                         and not mmix.encoders[f"knob_{k}"].ranges
-                        for k in (2, 3, 4)))
+                        for k in (3, 4)))
+    ok &= check("migration keeps the non-send range on a shared knob",
+                [r.osc_address for r in mmix.encoders["knob_2"].ranges]
+                == ["/track/selected/pan"]
+                and mmix.encoders["knob_2"].mode != "none"
+                and mmix.encoders["knob_2"].osc_address
+                == "/track/selected/pan")
+    mclips = next(p for p in migrated.pages if p.name == "Clips")
+    ok &= check("migration keeps Crossfade on the Clips knob",
+                [r.osc_address for r in mclips.encoders["knob_1"].ranges]
+                == ["/crossfade"] and mclips.spectrum_keys == [2, 3])
     ok &= check("migration leaves non-send knobs alone",
                 [r.osc_address for r in mmix.encoders["knob_1"].ranges]
                 == ["/track/selected/volume", "/master/volume"])
@@ -133,7 +171,7 @@ def main() -> int:
                 [p.name for p in again.pages]
                 == [p.name for p in migrated.pages]
                 and next(p for p in again.pages
-                         if p.name == "Mixer").spectrum_keys == [2, 3, 4])
+                         if p.name == "Mixer").spectrum_keys == [3, 4])
 
     # --- pages are independent ---
     config.buttons["key_5"].label = "ChangedOnPage1"

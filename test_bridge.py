@@ -566,16 +566,12 @@ def main() -> int:
     osc_bridge._handle_osc_message("/track/3/volume", [100])
     ok &= check("manual track volume move syncs the knob needle",
                 osc_config.encoders["knob_1"].value == 100)
-    # Pan lives on the Sends page now (knob 3).
-    sends_idx = next(i for i, p in enumerate(osc_config.pages)
-                     if p.name == "Sends")
-    osc_config.set_active_page(sends_idx)
-    saved_k3_val = osc_config.encoders["knob_3"].value
-    osc_config.encoders["knob_3"].range_index = 0
+    # Pan stayed on the mixer page (knob 2) - only the sends moved.
+    saved_k2_val = osc_config.encoders["knob_2"].value
+    osc_config.encoders["knob_2"].range_index = 0
     osc_bridge._handle_osc_message("/track/selected/pan", [40])
     ok &= check("selected-mirror pan move syncs the needle",
-                osc_config.encoders["knob_3"].value == 40)
-    osc_config.set_active_page(mx_idx)
+                osc_config.encoders["knob_2"].value == 40)
     osc_bridge._handle_osc_message("/track/5/volume", [10])
     ok &= check("another track's volume leaves the needle alone",
                 osc_config.encoders["knob_1"].value == 100)
@@ -599,16 +595,16 @@ def main() -> int:
     osc_bridge.state.track_index = saved_mx_track
     osc_bridge._mixer_last_write.clear()
     osc_config.encoders["knob_1"].value = saved_k1_val
-    osc_config.encoders["knob_3"].value = saved_k3_val
+    osc_config.encoders["knob_2"].value = saved_k2_val
     # --- spectrum-zone knobs are inert (rotate + press send nothing) ---
-    k2 = osc_config.encoders["knob_2"]   # Mixer zone knob: no ranges
+    k3 = osc_config.encoders["knob_3"]   # Mixer zone knob: no ranges
     recorder.sent.clear()
     for mode in ("none", "osc"):
-        k2.mode = mode
+        k3.mode = mode
         osc_bridge._on_knob_rotate(
-            ControlEvent("knob_rotate", knob=2, direction="right"))
+            ControlEvent("knob_rotate", knob=3, direction="right"))
         osc_bridge._on_knob_press(
-            ControlEvent("knob_press", knob=2, state=1))
+            ControlEvent("knob_press", knob=3, state=1))
     ok &= check("spectrum-zone knobs send nothing", recorder.sent == [])
     osc_config.set_active_page(saved_mx_page)
 
