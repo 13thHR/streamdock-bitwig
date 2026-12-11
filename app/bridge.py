@@ -241,6 +241,9 @@ class Bridge:
         # Mixer (volume/pan) values we wrote: the same echo guard as device
         # params, keyed by the canonical (resolved) address.
         self._mixer_last_write: Dict[str, int] = {}
+        # The track bank's first position (1-based): a change means the
+        # bank scrolled and /track/{1-8} re-points (guard drop follows).
+        self._bank_start = 0
         # Sends whose activation we have just toggled on: the volume write
         # waits a beat behind the enable (see _on_knob_rotate).
         self._send_wake_pending: set = set()
@@ -619,20 +622,23 @@ class Bridge:
             pos = max(0, min(127, round(val / top * 127)))
             synced = False
             hits = []
+            matched = 0
             for kid, em in self.config.encoders.items():
                 rng = em.current_range()
                 addr = rng.osc_address if rng is not None and rng.osc_address \
                     else em.osc_address
                 if not addr or self._resolve_track_address(addr) != canon:
                     continue
+                matched += 1
                 if em.value != pos:
                     hits.append(f"{kid} {em.value}->{pos}")
                     em.value = pos
                     synced = True
             if diag_vol:
-                self._diag(f"VOL {address} {val}: "
-                           + (", ".join(hits) if hits
-                              else "no knob on this address"))
+                detail = (", ".join(hits) if hits
+                          else ("knob already there" if matched
+                                else "no knob on this address"))
+                self._diag(f"VOL {address} {val}: {detail}")
             if synced:
                 self._notify()
             return
@@ -821,6 +827,15 @@ class Bridge:
             if ev.state == 1 and bm.osc_address:
                 self._diag(f"KEY-OSC {bm.osc_address} "
                            f"followup={list(bm.osc_followup)}")
+                if bm.role in ("bank_prev", "bank_next"):
+                    # The bank re-points /track/{1-8} at other tracks:
+                    # drop the value-based write guards so the new
+                    # bank's first pushes sync the needles freely —
+                    # otherwise a collision reads as "my own echo" and
+                    # freezes the needle (the press re-park then is the
+                    # only thing that corrects it).
+                    self._mixer_last_write.clear()
+                    self._diag("BANK-GUARD-CLEAR (key press)")
                 address = bm.osc_address
                 args = () if bm.osc_arg is None else (bm.osc_arg,)
                 address, args = self._encode_osc(address, args)
@@ -1241,6 +1256,15 @@ class Bridge:
             return
         start = min(existing) + 1
         end = max(existing) + 1
+        if self._bank_start and start != self._bank_start:
+            # The bank scrolled (also when done in Bitwig itself): the
+            # slots re-point at other tracks — same guard-drop rule as
+            # a bank-key press, so a value collision is not mistaken
+            # for the echo of our own write.
+            self._mixer_last_write.clear()
+            self._diag(f"BANK-GUARD-CLEAR (scroll "
+                       f"{self._bank_start}->{start})")
+        self._bank_start = start
         new_range = (f"{start}-{end}", f"{start + 8}-{start + 15}")
         if new_range != self.state.bank_range:
             self._diag(f"BANK-RANGE {self.state.bank_range} -> {new_range}")

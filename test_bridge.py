@@ -878,12 +878,24 @@ def main() -> int:
                                        ("/refresh", None),
                                        ("/track/bank/page/+", None),
                                        ("/refresh", None)])
+    # The bank re-points /track/{1-8} at other tracks: a press drops the
+    # value-based write guards, so a collision cannot be mistaken for
+    # our own echo and freeze the needle.
+    osc_bridge._mixer_last_write["/track/1/volume"] = 67
+    osc_device.simulate_button(9, True)
+    ok &= check("bank key press drops the mixer write guards",
+                not osc_bridge._mixer_last_write)
     for n, p in enumerate(range(0, 8), start=1):
         osc_bridge._handle_osc_message(f"/track/{n}/position", [p])
     ok &= check("bank labels read the first block",
                 osc_bridge.state.bank_range == ("1-8", "9-16"))
+    # A scroll made in Bitwig itself (position pushes, no key press)
+    # drops the guards the same way.
+    osc_bridge._mixer_last_write["/track/1/volume"] = 67
     for n, p in enumerate(range(8, 16), start=1):
         osc_bridge._handle_osc_message(f"/track/{n}/position", [p])
+    ok &= check("a bank scroll drops the mixer write guards too",
+                not osc_bridge._mixer_last_write)
     ok &= check("bank labels follow the position pushes",
                 osc_bridge.state.bank_range == ("9-16", "17-24"))
     for n, p in enumerate(range(16, 24), start=1):
